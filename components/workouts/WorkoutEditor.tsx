@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { write } from "@/lib/write";
 import { Card, Empty, SectionTitle } from "@/components/ui";
 import { gymColour } from "@/components/design";
 import { ItemEditor, type CatalogueItem, type ItemKind } from "@/components/workouts/ItemEditor";
 import type { Catalogues } from "@/lib/queries";
-import { WORKSTREAM_LABELS, type Workstream } from "@/lib/types";
+import { WORKSTREAM_LABELS, type WeightPreset, type Workstream } from "@/lib/types";
 
 /**
  * The workout editor: every list the loggers choose from, in one place.
@@ -15,7 +17,7 @@ import { WORKSTREAM_LABELS, type Workstream } from "@/lib/types";
  * four hundred sets behind it cannot be, and the database refuses it
  * whatever a button says. The counts come from v_catalogue_usage.
  *
- * Hypertrophy and calisthenics are editable; snatch and gyms are not yet.
+ * Every workstream is editable; gyms are not yet.
  *
  * Retired entries are shown rather than hidden. This is the one screen whose
  * job is to say what has been taken out of circulation, and later to put it
@@ -59,6 +61,9 @@ const OF: Record<ItemKind, string> = {
   skill: "skills",
   skill_variation: "skill_variations",
   assistance_type: "assistance_types",
+  snatch_variation: "snatch_variations",
+  failure_mode: "failure_modes",
+  snatch_tag: "snatch_tags",
 };
 
 export function WorkoutEditor(catalogues: Catalogues) {
@@ -74,6 +79,9 @@ export function WorkoutEditor(catalogues: Catalogues) {
     skill: catalogues.skills,
     skill_variation: catalogues.skillVariations,
     assistance_type: catalogues.assistanceTypes,
+    snatch_variation: catalogues.snatchVariations,
+    failure_mode: catalogues.failureModes,
+    snatch_tag: catalogues.snatchTags,
   };
 
   const chosen =
@@ -204,7 +212,33 @@ export function WorkoutEditor(catalogues: Catalogues) {
           )}
         </div>
       ) : tab === "snatch" ? (
-        <Snatch catalogues={catalogues} count={count} />
+        <div className="grid grid-cols-1 items-start gap-3.5 min-[900px]:grid-cols-[1.6fr_1fr]">
+          <div className="space-y-3.5">
+            <Snatch
+              catalogues={catalogues}
+              count={count}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </div>
+          {editor(
+            <>
+              <SectionTitle>Edit</SectionTitle>
+              <p className="text-sm leading-snug text-text-dim">
+                Choose a variation, a failure mode or a tag to change it, or add one.
+              </p>
+              <AddButton onClick={() => setSelected({ kind: "snatch_variation", id: null })}>
+                + New variation
+              </AddButton>
+              <AddButton onClick={() => setSelected({ kind: "failure_mode", id: null })}>
+                + New failure mode
+              </AddButton>
+              <AddButton onClick={() => setSelected({ kind: "snatch_tag", id: null })}>
+                + New tag
+              </AddButton>
+            </>,
+          )}
+        </div>
       ) : (
         <Shared catalogues={catalogues} count={count} />
       )}
@@ -495,7 +529,15 @@ function Calisthenics({
 }
 
 /* ---- snatch ------------------------------------------------------------ */
-function Snatch({ catalogues, count }: Part) {
+function Snatch({
+  catalogues,
+  count,
+  selected,
+  onSelect,
+}: Part & {
+  selected: Selection | null;
+  onSelect: (selection: Selection) => void;
+}) {
   const { snatchVariations, presets, failureModes, snatchTags } = catalogues;
 
   return (
@@ -515,6 +557,8 @@ function Snatch({ catalogues, count }: Part) {
               notes={[v.counts_as_full_lift ? "full lift" : "not a full lift"]}
               records={count("snatch_variations", v.id)}
               catalogue="snatch_variations"
+              selected={selected?.kind === "snatch_variation" && selected.id === v.id}
+              onSelect={() => onSelect({ kind: "snatch_variation", id: v.id })}
             />
           ))}
         </List>
@@ -526,22 +570,7 @@ function Snatch({ catalogues, count }: Part) {
           The keypad&rsquo;s loads. A block records its weight as a number, not as a reference
           to this list, so changing it cannot touch a lift already logged.
         </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {presets.map((p) => (
-            <span
-              key={p.weight_kg}
-              className="tnum rounded-full border px-2.5 py-1 text-xs font-semibold"
-              style={{
-                borderColor: p.is_active ? "var(--border)" : "transparent",
-                background: p.is_active ? "var(--surface-2)" : "transparent",
-                color: p.is_active ? "var(--text)" : "var(--text-faint)",
-                textDecoration: p.is_active ? undefined : "line-through",
-              }}
-            >
-              {p.weight_kg} kg
-            </span>
-          ))}
-        </div>
+        <Presets presets={presets} />
       </Card>
 
       <Card>
@@ -555,6 +584,8 @@ function Snatch({ catalogues, count }: Part) {
               notes={[f.implies_received && "the bar was received overhead"]}
               records={count("failure_modes", f.id)}
               catalogue="failure_modes"
+              selected={selected?.kind === "failure_mode" && selected.id === f.id}
+              onSelect={() => onSelect({ kind: "failure_mode", id: f.id })}
             />
           ))}
         </List>
@@ -571,10 +602,135 @@ function Snatch({ catalogues, count }: Part) {
               notes={[t.kind]}
               records={count("snatch_tags", t.id)}
               catalogue="snatch_tags"
+              selected={selected?.kind === "snatch_tag" && selected.id === t.id}
+              onSelect={() => onSelect({ kind: "snatch_tag", id: t.id })}
             />
           ))}
         </List>
       </Card>
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------
+ * The keypad's loads.
+ *
+ * Not in the editor column, because a load has no name to edit: the weight
+ * is the whole of it, and the row is keyed by it. Nothing references the
+ * list either — a block records its weight as a number — so every change
+ * here is reversible and none of it can reach a lift already logged. That
+ * is why these are one tap rather than a form.
+ * ---------------------------------------------------------------------- */
+function Presets({ presets }: { presets: WeightPreset[] }) {
+  const router = useRouter();
+  const [busy, startTransition] = useTransition();
+  const [adding, setAdding] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function run(task: () => Promise<void>) {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await task();
+        router.refresh();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    });
+  }
+
+  function add() {
+    const weight = Number(adding.trim());
+    if (!adding.trim() || !Number.isFinite(weight) || weight <= 0) {
+      setError("A load is a number of kilograms.");
+      return;
+    }
+    run(async () => {
+      await write({ action: "save_weight_preset", weight_kg: weight });
+      setAdding("");
+    });
+  }
+
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {presets.map((preset) => (
+          <span key={preset.weight_kg} className="inline-flex items-center">
+            <button
+              type="button"
+              disabled={busy}
+              title={preset.is_active ? "Take off the keypad" : "Put back on the keypad"}
+              onClick={() =>
+                run(async () => {
+                  await write({
+                    action: "save_weight_preset",
+                    weight_kg: Number(preset.weight_kg),
+                    is_active: !preset.is_active,
+                  });
+                })
+              }
+              className="tnum rounded-l-full border py-1 pl-2.5 pr-1.5 text-xs font-semibold"
+              style={{
+                borderColor: preset.is_active ? "var(--border)" : "transparent",
+                background: preset.is_active ? "var(--surface-2)" : "transparent",
+                color: preset.is_active ? "var(--text)" : "var(--text-faint)",
+                textDecoration: preset.is_active ? undefined : "line-through",
+              }}
+            >
+              {preset.weight_kg} kg
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`Remove ${preset.weight_kg} kg`}
+              title={`Remove ${preset.weight_kg} kg`}
+              onClick={() =>
+                run(async () => {
+                  await write({
+                    action: "delete_weight_preset",
+                    weight_kg: Number(preset.weight_kg),
+                  });
+                })
+              }
+              className="rounded-r-full border border-l-0 px-1.5 py-1 text-xs text-text-faint"
+              style={{ borderColor: preset.is_active ? "var(--border)" : "transparent" }}
+            >
+              &times;
+            </button>
+          </span>
+        ))}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          type="number"
+          inputMode="decimal"
+          step="0.5"
+          value={adding}
+          onChange={(event) => setAdding(event.target.value)}
+          disabled={busy}
+          placeholder="55"
+          aria-label="A load to add, in kilograms"
+          className="tnum h-9 w-20 rounded-[var(--radius)] border border-border bg-surface-2 px-2 text-sm"
+        />
+        <button
+          type="button"
+          onClick={add}
+          disabled={busy || !adding.trim()}
+          className="h-9 rounded-[var(--radius)] border border-border px-3 text-xs font-semibold disabled:opacity-40"
+        >
+          Add a load
+        </button>
+        <span className="text-[11px] text-text-faint">
+          Tap a load to take it off the keypad; &times; removes it.
+        </span>
+      </div>
+
+      {error ? (
+        <p className="mt-2 text-sm" style={{ color: "var(--missed)" }}>
+          {error}
+        </p>
+      ) : null}
     </>
   );
 }

@@ -350,6 +350,22 @@ const Actions = z.discriminatedUnion("action", [
     catalogue,
     id: catalogueId,
   }),
+  /**
+   * The keypad's loads. Their own pair of actions rather than the catalogue
+   * ones: this table is keyed by the weight itself, with no id, no slug and
+   * no name, because a load is not a thing with a label — it is a number.
+   * Nothing references it either, so a load can always be removed outright.
+   */
+  z.object({
+    action: z.literal("save_weight_preset"),
+    weight_kg: z.number().positive().max(999),
+    sort_order: z.number().int().min(0).max(32767).optional(),
+    is_active: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("delete_weight_preset"),
+    weight_kg: z.number().positive().max(999),
+  }),
   z.object({
     action: z.literal("save_muscle_regions"),
     regions: z
@@ -1530,6 +1546,35 @@ export async function POST(request: Request) {
         const { error } = await db.from(input.catalogue).delete().eq("id", input.id);
         if (error) throw error;
         return NextResponse.json({ deleted: input.id });
+      }
+
+      case "save_weight_preset": {
+        // numeric(5,2) would round this on the way in. Rounded here so the
+        // row that comes back is the row that was asked for.
+        const weight = Math.round(input.weight_kg * 100) / 100;
+        const { data, error } = await db
+          .from("snatch_weight_presets")
+          .upsert(
+            patch({
+              weight_kg: weight,
+              sort_order: input.sort_order,
+              is_active: input.is_active,
+            }),
+            { onConflict: "weight_kg" },
+          )
+          .select()
+          .single();
+        if (error) throw error;
+        return NextResponse.json({ preset: data });
+      }
+
+      case "delete_weight_preset": {
+        const { error } = await db
+          .from("snatch_weight_presets")
+          .delete()
+          .eq("weight_kg", Math.round(input.weight_kg * 100) / 100);
+        if (error) throw error;
+        return NextResponse.json({ deleted: input.weight_kg });
       }
 
       case "save_muscle_regions": {

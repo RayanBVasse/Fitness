@@ -7,10 +7,13 @@ import { SectionTitle } from "@/components/ui";
 import type {
   AssistanceType,
   Exercise,
+  FailureMode,
   MuscleGroup,
   MuscleRegion,
   Skill,
   SkillVariation,
+  SnatchTag,
+  SnatchVariation,
 } from "@/lib/types";
 
 /**
@@ -36,14 +39,20 @@ export type ItemKind =
   | "muscle_group"
   | "skill"
   | "skill_variation"
-  | "assistance_type";
+  | "assistance_type"
+  | "snatch_variation"
+  | "failure_mode"
+  | "snatch_tag";
 
 export type CatalogueItem =
   | Exercise
   | MuscleGroup
   | Skill
   | SkillVariation
-  | AssistanceType;
+  | AssistanceType
+  | SnatchVariation
+  | FailureMode
+  | SnatchTag;
 
 type Draft = {
   name: string;
@@ -61,6 +70,11 @@ type Draft = {
   controlledUp: boolean;
   controlledDown: boolean;
   criteria: string;
+  /** snatch: the two flags that restate every rate computed from them. */
+  fullLift: boolean;
+  impliesReceived: boolean;
+  /** snatch tag */
+  tagKind: "observation" | "cue";
 };
 
 type Props = {
@@ -82,6 +96,9 @@ const NOUN: Record<ItemKind, string> = {
   skill: "skill",
   skill_variation: "variation",
   assistance_type: "assistance type",
+  snatch_variation: "variation",
+  failure_mode: "failure mode",
+  snatch_tag: "tag",
 };
 
 const CATALOGUE: Record<ItemKind, string> = {
@@ -90,6 +107,9 @@ const CATALOGUE: Record<ItemKind, string> = {
   skill: "skills",
   skill_variation: "skill_variations",
   assistance_type: "assistance_types",
+  snatch_variation: "snatch_variations",
+  failure_mode: "failure_modes",
+  snatch_tag: "snatch_tags",
 };
 
 /**
@@ -107,6 +127,9 @@ const HOLDS: Record<ItemKind, { one: string; many: string; records: boolean }> =
   skill: { one: "variation", many: "variations", records: false },
   skill_variation: { one: "record", many: "records", records: true },
   assistance_type: { one: "entry", many: "entries", records: true },
+  snatch_variation: { one: "block", many: "blocks", records: true },
+  failure_mode: { one: "record", many: "records", records: true },
+  snatch_tag: { one: "use", many: "uses", records: true },
 };
 
 const PLACEHOLDER: Record<ItemKind, string> = {
@@ -115,6 +138,9 @@ const PLACEHOLDER: Record<ItemKind, string> = {
   skill: "Front lever",
   skill_variation: "Tuck front lever",
   assistance_type: "Light band",
+  snatch_variation: "Hang snatch",
+  failure_mode: "Behind",
+  snatch_tag: "Slow second pull",
 };
 
 const num = (value: number | null | undefined) => (value == null ? "" : String(value));
@@ -133,10 +159,14 @@ export function ItemEditor({
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingRestate, setConfirmingRestate] = useState(false);
 
   const exercise = kind === "exercise" ? (item as Exercise | null) : null;
   const group = kind === "muscle_group" ? (item as MuscleGroup | null) : null;
   const variation = kind === "skill_variation" ? (item as SkillVariation | null) : null;
+  const lift = kind === "snatch_variation" ? (item as SnatchVariation | null) : null;
+  const failure = kind === "failure_mode" ? (item as FailureMode | null) : null;
+  const tag = kind === "snatch_tag" ? (item as SnatchTag | null) : null;
 
   const initial: Draft = {
     name: item?.name ?? "",
@@ -153,6 +183,12 @@ export function ItemEditor({
     controlledUp: variation?.requires_controlled_ascent ?? false,
     controlledDown: variation?.requires_controlled_descent ?? false,
     criteria: variation?.criteria_notes ?? "",
+    // A new snatch variation is not a full lift until it is said to be. The
+    // warm-ups and drills this screen exists to let you add are the common
+    // case, and the expensive mistake is the silent yes.
+    fullLift: lift?.counts_as_full_lift ?? false,
+    impliesReceived: failure?.implies_received ?? false,
+    tagKind: tag?.kind ?? "observation",
   };
 
   const [draft, setDraft] = useState<Draft>(initial);
@@ -168,6 +204,7 @@ export function ItemEditor({
     setBaseline(initial);
     setError(null);
     setConfirmingDelete(false);
+    setConfirmingRestate(false);
   }
 
   const set = (patch: Partial<Draft>) => {
@@ -179,6 +216,22 @@ export function ItemEditor({
     field === "name" ? draft.name.trim() !== baseline.name.trim() : draft[field] !== baseline[field],
   );
   const renaming = Boolean(item) && draft.name.trim() !== baseline.name.trim();
+
+  /**
+   * The two flags that are not labels.
+   *
+   * `counts_as_full_lift` decides which blocks a stand rate is computed
+   * over, and `implies_received` decides what counts as the bar having been
+   * received overhead. Changing either on an entry that already holds blocks
+   * restates every figure ever derived from them — not a correction to a
+   * name, a different answer to a question already answered. So it takes a
+   * second press that says how many.
+   */
+  const restating =
+    Boolean(item) &&
+    records > 0 &&
+    ((kind === "snatch_variation" && draft.fullLift !== baseline.fullLift) ||
+      (kind === "failure_mode" && draft.impliesReceived !== baseline.impliesReceived));
 
   function run(task: () => Promise<void>) {
     setError(null);
@@ -217,6 +270,12 @@ export function ItemEditor({
           requires_controlled_descent: draft.controlledDown,
           criteria_notes: draft.criteria.trim() || null,
         };
+      case "snatch_variation":
+        return { counts_as_full_lift: draft.fullLift };
+      case "failure_mode":
+        return { implies_received: draft.impliesReceived };
+      case "snatch_tag":
+        return { kind: draft.tagKind };
       default:
         return {};
     }
@@ -467,6 +526,67 @@ export function ItemEditor({
         </>
       ) : null}
 
+      {kind === "snatch_variation" ? (
+        <>
+          <label htmlFor="full" className={label}>
+            Counts as
+          </label>
+          <select
+            id="full"
+            value={draft.fullLift ? "full" : "not"}
+            onChange={(event) => set({ fullLift: event.target.value === "full" })}
+            disabled={busy}
+            className={field}
+          >
+            <option value="full">A full lift</option>
+            <option value="not">Not a full lift — warm-up, pull or drill</option>
+          </select>
+          <p className="mt-1 text-[11px] leading-snug text-text-faint">
+            Only full lifts are counted into a stand rate. A pull or a drill that counted would
+            put attempts into a figure that is meant to describe snatches.
+          </p>
+        </>
+      ) : null}
+
+      {kind === "failure_mode" ? (
+        <>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.impliesReceived}
+              onChange={(event) => set({ impliesReceived: event.target.checked })}
+              disabled={busy}
+              className="h-4 w-4"
+            />
+            The bar was received overhead
+          </label>
+          <p className="mt-1 text-[11px] leading-snug text-text-faint">
+            A miss that was caught overhead and then lost is a different miss from one that never
+            got there. This is what tells the two apart.
+          </p>
+        </>
+      ) : null}
+
+      {kind === "snatch_tag" ? (
+        <>
+          <label htmlFor="tagkind" className={label}>
+            Kind
+          </label>
+          <select
+            id="tagkind"
+            value={draft.tagKind}
+            onChange={(event) =>
+              set({ tagKind: event.target.value === "cue" ? "cue" : "observation" })
+            }
+            disabled={busy}
+            className={field}
+          >
+            <option value="observation">Observation — what happened</option>
+            <option value="cue">Cue — what to try</option>
+          </select>
+        </>
+      ) : null}
+
       <label htmlFor="order" className={label}>
         Order
       </label>
@@ -481,23 +601,52 @@ export function ItemEditor({
         className="tnum mt-1 w-24 rounded-[var(--radius)] border border-border bg-surface-2 px-2 py-2 text-sm"
       />
 
+      {restating ? (
+        <p className="mt-3 text-[11px] leading-snug" style={{ color: "var(--missed)" }}>
+          {held} already count under the rule as it stands. Changing it restates every figure
+          derived from them — this is a different answer, not a correction to a label.
+        </p>
+      ) : null}
+
       <div className="mt-4 flex flex-wrap items-center gap-2">
+        {restating && !confirmingRestate ? (
+          <button
+            type="button"
+            onClick={() => setConfirmingRestate(true)}
+            disabled={busy || !dirty || !draft.name.trim()}
+            className="min-h-[40px] rounded-[var(--radius)] px-4 text-sm font-bold disabled:opacity-40"
+            style={{ background: "var(--missed)", color: "var(--surface)" }}
+          >
+            Save
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy || !dirty || !draft.name.trim()}
+            className="min-h-[40px] rounded-[var(--radius)] px-4 text-sm font-bold disabled:opacity-40"
+            style={
+              confirmingRestate
+                ? { background: "var(--missed)", color: "var(--surface)" }
+                : { background: "var(--accent)", color: "var(--accent-text)" }
+            }
+          >
+            {busy
+              ? "Saving…"
+              : confirmingRestate
+                ? `Restate ${held}`
+                : item
+                  ? "Save"
+                  : `Add ${NOUN[kind]}`}
+          </button>
+        )}
         <button
           type="button"
-          onClick={save}
-          disabled={busy || !dirty || !draft.name.trim()}
-          className="min-h-[40px] rounded-[var(--radius)] px-4 text-sm font-bold disabled:opacity-40"
-          style={{ background: "var(--accent)", color: "var(--accent-text)" }}
-        >
-          {busy ? "Saving…" : item ? "Save" : `Add ${NOUN[kind]}`}
-        </button>
-        <button
-          type="button"
-          onClick={onDone}
+          onClick={confirmingRestate ? () => setConfirmingRestate(false) : onDone}
           disabled={busy}
           className="min-h-[40px] rounded-[var(--radius)] border border-border px-3 text-sm font-semibold"
         >
-          {dirty ? "Discard" : "Close"}
+          {confirmingRestate ? "Cancel" : dirty ? "Discard" : "Close"}
         </button>
       </div>
 
