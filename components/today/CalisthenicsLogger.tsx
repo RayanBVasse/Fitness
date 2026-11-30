@@ -205,9 +205,14 @@ export function CalisthenicsLogger({
     };
   }
 
+  // Offered for choosing. The catalogue arrives whole so that a retired
+  // entry still names the records it already holds; what is retired is not
+  // offered again.
+  const offered = variations.filter((v) => v.is_active);
+
   const recent = recentVariationIds
     .map((id) => byId.get(id))
-    .filter((v): v is SkillVariation => !!v);
+    .filter((v): v is SkillVariation => !!v && v.is_active);
   const detail = entryAttempts.find((a) => a.id === detailId) ?? null;
   /**
    * A hold, rather than a movement. `min_hold_seconds` already marks exactly
@@ -232,7 +237,7 @@ export function CalisthenicsLogger({
         startOpen={entries.length === 0}
       >
       <div className="flex flex-wrap gap-1.5">
-        {(showAll ? variations : recent).map((v) => (
+        {(showAll ? offered : recent).map((v) => (
           <Chip key={v.id} on={v.id === variationId} hue={hue} onClick={() => choose(v.id)}>
             {v.name}
             {v.difficulty != null ? (
@@ -246,7 +251,7 @@ export function CalisthenicsLogger({
           className="min-h-[38px] rounded-full border border-dashed px-3 text-xs font-semibold"
           style={{ borderColor: "var(--ws-calisthenics-line)", color: "var(--ws-calisthenics-fg)" }}
         >
-          {showAll ? "Recent only" : `All ${variations.length}`}
+          {showAll ? "Recent only" : `All ${offered.length}`}
         </button>
       </div>
       </Collapsible>

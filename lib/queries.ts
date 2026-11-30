@@ -79,41 +79,59 @@ export interface TodayData {
 }
 
 export async function getReferenceData() {
+  /**
+   * Catalogues come back whole, retired entries included.
+   *
+   * They were read with `.eq("is_active", true)`, and every name shown
+   * against a logged record is looked up in them — so retiring an exercise
+   * turned four hundred past sets into "Exercise", in the week brief, the
+   * month brief, the coach brief and on Progress. Retiring is how this app
+   * stops offering something without rewriting what it already recorded, so
+   * it cannot be the thing that erases the record.
+   *
+   * The filter belongs where the choosing happens. Each picker drops the
+   * retired entries itself, by `is_active`.
+   *
+   * Two keep the filter. `snatch_weight_presets` is a keypad list that no
+   * row references, so a retired weight is simply gone and names nothing.
+   * `third_parties` is the redaction list, where `is_active` decides whether
+   * an alias is redacted at all — a different question, and not this one.
+   */
   const [
     gyms, variations, presets, failureModes, tags, settings,
     muscleGroups, exercises, skills, skillVariations, assistanceTypes,
     thirdParties,
   ] = await Promise.all([
     safeRead<Gym[]>((c) =>
-      c.from("gyms").select("*").eq("is_active", true).order("sort_order"),
+      c.from("gyms").select("*").order("sort_order"),
     ),
     safeRead<SnatchVariation[]>((c) =>
-      c.from("snatch_variations").select("*").eq("is_active", true).order("sort_order"),
+      c.from("snatch_variations").select("*").order("sort_order"),
     ),
     safeRead<WeightPreset[]>((c) =>
       c.from("snatch_weight_presets").select("*").eq("is_active", true).order("weight_kg"),
     ),
     safeRead<FailureMode[]>((c) =>
-      c.from("failure_modes").select("*").eq("is_active", true).order("sort_order"),
+      c.from("failure_modes").select("*").order("sort_order"),
     ),
     safeRead<SnatchTag[]>((c) =>
-      c.from("snatch_tags").select("*").eq("is_active", true).order("sort_order"),
+      c.from("snatch_tags").select("*").order("sort_order"),
     ),
     safeRead<{ key: string; value: unknown }[]>((c) => c.from("settings").select("key, value")),
     safeRead<MuscleGroup[]>((c) =>
-      c.from("muscle_groups").select("*").eq("is_active", true).order("sort_order"),
+      c.from("muscle_groups").select("*").order("sort_order"),
     ),
     safeRead<Exercise[]>((c) =>
-      c.from("exercises").select("*").eq("is_active", true).order("sort_order"),
+      c.from("exercises").select("*").order("sort_order"),
     ),
     safeRead<Skill[]>((c) =>
-      c.from("skills").select("*").eq("is_active", true).order("sort_order"),
+      c.from("skills").select("*").order("sort_order"),
     ),
     safeRead<SkillVariation[]>((c) =>
-      c.from("skill_variations").select("*").eq("is_active", true).order("sort_order"),
+      c.from("skill_variations").select("*").order("sort_order"),
     ),
     safeRead<AssistanceType[]>((c) =>
-      c.from("assistance_types").select("*").eq("is_active", true).order("sort_order"),
+      c.from("assistance_types").select("*").order("sort_order"),
     ),
     // The redaction list. Longest alias first, so "Miss T" is replaced before
     // a bare "T" could be — the redactor relies on that order.

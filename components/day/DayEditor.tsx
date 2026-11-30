@@ -130,6 +130,10 @@ export function DayEditor({
   const [confirming, setConfirming] = useState<{ id: string; logged: number } | null>(null);
 
   const status = day?.status ?? "unlogged";
+  // Offered for choosing. Gyms arrive whole so a retired one still names the
+  // sessions logged there; a closed gym is not offered for the next visit.
+  const openGyms = gyms.filter((g) => g.is_active);
+
   const hasSessions = sessions.length > 0;
   const restDef = metricDefs.find((d) => d.slug === "rest_reason");
   const restReason = metrics.find((m) => m.metric === "rest_reason")?.value_text ?? "";
@@ -295,9 +299,9 @@ export function DayEditor({
             {/* Where it happened. The day page could show a gym only if one
                 was already set, so a visit opened here had no way to say.
                 Same control as the header on today's screen. */}
-            {gyms.length > 0 ? (
+            {openGyms.length > 0 ? (
               <div className="flex flex-wrap justify-end gap-1.5">
-                {gyms.map((gym) => {
+                {openGyms.map((gym) => {
                   const on = session.gym_id === gym.id;
                   return (
                     <Chip

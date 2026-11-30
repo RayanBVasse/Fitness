@@ -302,6 +302,8 @@ export interface MuscleGroup {
   slug: string;
   name: string;
   sort_order: number;
+  /** Retired entries keep naming their history; pickers drop them. */
+  is_active: boolean;
 }
 
 export interface Exercise {
@@ -311,6 +313,8 @@ export interface Exercise {
   muscle_group_id: number | null;
   is_unilateral: boolean;
   sort_order: number;
+  /** Retired entries keep naming their history; pickers drop them. */
+  is_active: boolean;
 }
 
 export interface Skill {
@@ -318,6 +322,8 @@ export interface Skill {
   slug: string;
   name: string;
   sort_order: number;
+  /** Retired entries keep naming their history; pickers drop them. */
+  is_active: boolean;
 }
 
 export interface SkillVariation {
@@ -333,6 +339,8 @@ export interface SkillVariation {
   requires_controlled_descent: boolean;
   criteria_notes: string | null;
   sort_order: number;
+  /** Retired entries keep naming their history; pickers drop them. */
+  is_active: boolean;
 }
 
 export interface AssistanceType {
@@ -340,6 +348,8 @@ export interface AssistanceType {
   slug: string;
   name: string;
   sort_order: number;
+  /** Retired entries keep naming their history; pickers drop them. */
+  is_active: boolean;
 }
 
 export interface HypertrophySet {

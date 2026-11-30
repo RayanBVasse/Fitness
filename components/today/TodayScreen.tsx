@@ -159,6 +159,10 @@ export function TodayScreen({
     });
   }
 
+  // Offered for choosing. Gyms arrive whole so a retired one still names the
+  // sessions logged there; a closed gym is not offered for the next visit.
+  const openGyms = gyms.filter((g) => g.is_active);
+
   const session =
     sessions.find((s) => s.id === activeId) ?? sessions[sessions.length - 1] ?? null;
   const sessionBlocks = blocks.filter((b) => b.session_id === session?.id);
@@ -196,9 +200,9 @@ export function TodayScreen({
               are; without one it is the gym the next session will start at.
               It used to do the second thing only, while a card further down
               quietly did the first. */}
-          {gyms.length > 0 ? (
+          {openGyms.length > 0 ? (
             <div className="flex flex-wrap justify-end gap-1.5">
-              {gyms.map((gym) => {
+              {openGyms.map((gym) => {
                 const on = session ? session.gym_id === gym.id : gymId === gym.id;
                 return (
                   <Chip

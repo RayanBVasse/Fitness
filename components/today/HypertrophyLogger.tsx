@@ -224,17 +224,24 @@ export function HypertrophyLogger({
     });
   }
 
-  const recent = recentExerciseIds.map((id) => byId.get(id)).filter((e): e is Exercise => !!e);
+  // Offered for choosing. The catalogue arrives whole so that a retired
+  // entry still names the records it already holds; what is retired is not
+  // offered again.
+  const offered = useMemo(() => exercises.filter((e) => e.is_active), [exercises]);
+
+  const recent = recentExerciseIds
+    .map((id) => byId.get(id))
+    .filter((e): e is Exercise => !!e && e.is_active);
 
   /** What the picker is showing: a region's machines, the recent ones, or all. */
   const region = muscleRegions.find((r) => r.slug === scope) ?? null;
   const visible = region
-    ? exercises.filter((e) => {
+    ? offered.filter((e) => {
         const slug = slugOf(e.muscle_group_id);
         return slug !== null && region.groups.includes(slug);
       })
     : scope === "all"
-      ? exercises
+      ? offered
       : recent;
 
   /**
@@ -335,7 +342,7 @@ export function HypertrophyLogger({
           Recent
         </Chip>
         <Chip on={scope === "all"} onClick={() => setScope("all")}>
-          All {exercises.length}
+          All {offered.length}
         </Chip>
       </div>
 

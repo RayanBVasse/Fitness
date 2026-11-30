@@ -71,13 +71,22 @@ export function SnatchLogger({
     initialBlocks.length ? initialBlocks[initialBlocks.length - 1].id : null,
   );
   const [variationId, setVariationId] = useState<number>(
-    variations.find((v) => v.slug === "full_snatch")?.id ?? variations[0]?.id ?? 1,
+    variations.find((v) => v.slug === "full_snatch" && v.is_active)?.id ??
+      variations.find((v) => v.is_active)?.id ??
+      1,
   );
   const [straps, setStraps] = useState(false);
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
   const openBlock = blocks.find((b) => b.id === openBlockId) ?? null;
+
+  // Offered for choosing. The catalogue arrives whole so that a retired
+  // variation still names the blocks it already holds; what is retired is
+  // not offered again. fullLiftVariationIds reads the whole list, because it
+  // classifies lifts that were already logged.
+  const offered = useMemo(() => variations.filter((v) => v.is_active), [variations]);
+
   const fullLiftVariationIds = useMemo(
     () => new Set(variations.filter((v) => v.counts_as_full_lift).map((v) => v.id)),
     [variations],
@@ -316,7 +325,7 @@ export function SnatchLogger({
               className="min-h-[40px] rounded-[var(--radius)] border border-border bg-surface-2 px-2 text-sm"
               aria-label="Lift variation"
             >
-              {variations.map((v) => (
+              {offered.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}
                   {v.counts_as_full_lift ? "" : " (not a full lift)"}
