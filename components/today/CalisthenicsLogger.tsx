@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { write } from "@/lib/write";
@@ -253,6 +254,14 @@ export function CalisthenicsLogger({
         >
           {showAll ? "Recent only" : `All ${offered.length}`}
         </button>
+        {/* The list is editable, and this is where you notice something
+            missing from it. */}
+        <Link
+          href="/workouts?tab=calisthenics"
+          className="self-center text-[11px] text-text-faint underline underline-offset-2"
+        >
+          + Add or edit
+        </Link>
       </div>
       </Collapsible>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { write } from "@/lib/write";
@@ -344,6 +345,14 @@ export function HypertrophyLogger({
         <Chip on={scope === "all"} onClick={() => setScope("all")}>
           All {offered.length}
         </Chip>
+        {/* The list is editable, and this is where you notice something
+            missing from it. */}
+        <Link
+          href="/workouts?tab=hypertrophy"
+          className="self-center text-[11px] text-text-faint underline underline-offset-2"
+        >
+          + Add or edit
+        </Link>
       </div>
 
       {/* Each machine with what it was last done at, so picking one is

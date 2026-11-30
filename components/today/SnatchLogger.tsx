@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { write } from "@/lib/write";
@@ -332,6 +333,14 @@ export function SnatchLogger({
                 </option>
               ))}
             </select>
+            {/* The list is editable, and this is where you notice a warm-up
+                or a drill missing from it. */}
+            <Link
+              href="/workouts?tab=snatch"
+              className="self-center text-[11px] text-text-faint underline underline-offset-2"
+            >
+              + Add or edit
+            </Link>
             <button
               type="button"
               onClick={() => setStraps((s) => !s)}

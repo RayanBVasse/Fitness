@@ -17,7 +17,7 @@ import { WORKSTREAM_LABELS, type WeightPreset, type Workstream } from "@/lib/typ
  * four hundred sets behind it cannot be, and the database refuses it
  * whatever a button says. The counts come from v_catalogue_usage.
  *
- * Every workstream is editable; gyms are not yet.
+ * Every list on it is editable.
  *
  * Retired entries are shown rather than hidden. This is the one screen whose
  * job is to say what has been taken out of circulation, and later to put it
@@ -64,10 +64,16 @@ const OF: Record<ItemKind, string> = {
   snatch_variation: "snatch_variations",
   failure_mode: "failure_modes",
   snatch_tag: "snatch_tags",
+  gym: "gyms",
 };
 
-export function WorkoutEditor(catalogues: Catalogues) {
-  const [tab, setTab] = useState<Tab>("hypertrophy");
+export function WorkoutEditor({
+  initialTab,
+  ...catalogues
+}: Catalogues & { initialTab?: string }) {
+  const [tab, setTab] = useState<Tab>(
+    TABS.some((t) => t.key === initialTab) ? (initialTab as Tab) : "hypertrophy",
+  );
   const [selected, setSelected] = useState<Selection | null>(null);
   const { usage, usageError } = catalogues;
 
@@ -82,6 +88,7 @@ export function WorkoutEditor(catalogues: Catalogues) {
     snatch_variation: catalogues.snatchVariations,
     failure_mode: catalogues.failureModes,
     snatch_tag: catalogues.snatchTags,
+    gym: catalogues.gyms,
   };
 
   const chosen =
@@ -240,7 +247,27 @@ export function WorkoutEditor(catalogues: Catalogues) {
           )}
         </div>
       ) : (
-        <Shared catalogues={catalogues} count={count} />
+        <div className="grid grid-cols-1 items-start gap-3.5 min-[900px]:grid-cols-[1.6fr_1fr]">
+          <div className="space-y-3.5">
+            <Shared
+              catalogues={catalogues}
+              count={count}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </div>
+          {editor(
+            <>
+              <SectionTitle>Edit</SectionTitle>
+              <p className="text-sm leading-snug text-text-dim">
+                Choose a gym to rename or retire it, or add one.
+              </p>
+              <AddButton onClick={() => setSelected({ kind: "gym", id: null })}>
+                + New gym
+              </AddButton>
+            </>,
+          )}
+        </div>
       )}
     </div>
   );
@@ -736,7 +763,15 @@ function Presets({ presets }: { presets: WeightPreset[] }) {
 }
 
 /* ---- shared ------------------------------------------------------------ */
-function Shared({ catalogues, count }: Part) {
+function Shared({
+  catalogues,
+  count,
+  selected,
+  onSelect,
+}: Part & {
+  selected: Selection | null;
+  onSelect: (selection: Selection) => void;
+}) {
   return (
     <Card>
       <SectionTitle>Gyms</SectionTitle>
@@ -756,6 +791,8 @@ function Shared({ catalogues, count }: Part) {
             dot={gymColour(gym.id)}
             records={count("gyms", gym.id)}
             catalogue="gyms"
+            selected={selected?.kind === "gym" && selected.id === gym.id}
+            onSelect={() => onSelect({ kind: "gym", id: gym.id })}
           />
         ))}
       </List>

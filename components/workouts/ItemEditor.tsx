@@ -8,6 +8,7 @@ import type {
   AssistanceType,
   Exercise,
   FailureMode,
+  Gym,
   MuscleGroup,
   MuscleRegion,
   Skill,
@@ -42,7 +43,8 @@ export type ItemKind =
   | "assistance_type"
   | "snatch_variation"
   | "failure_mode"
-  | "snatch_tag";
+  | "snatch_tag"
+  | "gym";
 
 export type CatalogueItem =
   | Exercise
@@ -52,7 +54,8 @@ export type CatalogueItem =
   | AssistanceType
   | SnatchVariation
   | FailureMode
-  | SnatchTag;
+  | SnatchTag
+  | Gym;
 
 type Draft = {
   name: string;
@@ -99,6 +102,7 @@ const NOUN: Record<ItemKind, string> = {
   snatch_variation: "variation",
   failure_mode: "failure mode",
   snatch_tag: "tag",
+  gym: "gym",
 };
 
 const CATALOGUE: Record<ItemKind, string> = {
@@ -110,6 +114,7 @@ const CATALOGUE: Record<ItemKind, string> = {
   snatch_variation: "snatch_variations",
   failure_mode: "failure_modes",
   snatch_tag: "snatch_tags",
+  gym: "gyms",
 };
 
 /**
@@ -130,6 +135,7 @@ const HOLDS: Record<ItemKind, { one: string; many: string; records: boolean }> =
   snatch_variation: { one: "block", many: "blocks", records: true },
   failure_mode: { one: "record", many: "records", records: true },
   snatch_tag: { one: "use", many: "uses", records: true },
+  gym: { one: "session", many: "sessions", records: true },
 };
 
 const PLACEHOLDER: Record<ItemKind, string> = {
@@ -141,6 +147,7 @@ const PLACEHOLDER: Record<ItemKind, string> = {
   snatch_variation: "Hang snatch",
   failure_mode: "Behind",
   snatch_tag: "Slow second pull",
+  gym: "Acton",
 };
 
 const num = (value: number | null | undefined) => (value == null ? "" : String(value));
