@@ -1758,3 +1758,101 @@ function weekStartOf(date: string): string {
   d.setUTCDate(d.getUTCDate() - iso);
   return d.toISOString().slice(0, 10);
 }
+
+/* ===========================================================================
+ * The catalogues, for the workout editor.
+ *
+ * Whole lists, retired entries included — this is the one screen whose job
+ * is to show what has been retired and let it back. Every other reader wants
+ * the offered subset and filters by `is_active` itself.
+ *
+ * `usage` is how many records point at each entry. It decides what the screen
+ * may offer: an entry nothing references can be deleted outright, and one
+ * with history can only be retired. The database already refuses the delete —
+ * these counts are so the screen can say why before you press anything.
+ * ======================================================================== */
+
+export type CatalogueName =
+  | "exercises"
+  | "muscle_groups"
+  | "skills"
+  | "skill_variations"
+  | "assistance_types"
+  | "snatch_variations"
+  | "failure_modes"
+  | "snatch_tags"
+  | "gyms";
+
+/** Records per entry, by catalogue then id. Absent means none. */
+export type CatalogueUsage = Record<string, Record<number, number>>;
+
+export interface Catalogues {
+  exercises: Exercise[];
+  muscleGroups: MuscleGroup[];
+  muscleRegions: MuscleRegion[];
+  skills: Skill[];
+  skillVariations: SkillVariation[];
+  assistanceTypes: AssistanceType[];
+  snatchVariations: SnatchVariation[];
+  presets: WeightPreset[];
+  failureModes: FailureMode[];
+  snatchTags: SnatchTag[];
+  gyms: Gym[];
+  usage: CatalogueUsage;
+  /** Null when the usage view is readable. Set when 0028 has not been run. */
+  usageError: string | null;
+  error: string | null;
+}
+
+export async function getCatalogues(): Promise<Catalogues> {
+  const all = <T,>(table: string, order: string) =>
+    safeRead<T[]>((c) => c.from(table).select("*").order(order));
+
+  const [
+    exercises, muscleGroups, skills, skillVariations, assistanceTypes,
+    snatchVariations, presets, failureModes, snatchTags, gyms,
+    settings, usageRows,
+  ] = await Promise.all([
+    all<Exercise>("exercises", "sort_order"),
+    all<MuscleGroup>("muscle_groups", "sort_order"),
+    all<Skill>("skills", "sort_order"),
+    all<SkillVariation>("skill_variations", "sort_order"),
+    all<AssistanceType>("assistance_types", "sort_order"),
+    all<SnatchVariation>("snatch_variations", "sort_order"),
+    all<WeightPreset>("snatch_weight_presets", "weight_kg"),
+    all<FailureMode>("failure_modes", "sort_order"),
+    all<SnatchTag>("snatch_tags", "sort_order"),
+    all<Gym>("gyms", "sort_order"),
+    safeRead<{ key: string; value: unknown }[]>((c) =>
+      c.from("settings").select("key, value").eq("key", "muscle_regions"),
+    ),
+    safeRead<{ catalogue: string; item_id: number; records: number }[]>((c) =>
+      c.from("v_catalogue_usage").select("*"),
+    ),
+  ]);
+
+  const usage: CatalogueUsage = {};
+  for (const row of usageRows.data ?? []) {
+    (usage[row.catalogue] ??= {})[row.item_id] = Number(row.records);
+  }
+
+  return {
+    exercises: exercises.data ?? [],
+    muscleGroups: muscleGroups.data ?? [],
+    muscleRegions:
+      ((settings.data ?? [])[0]?.value as MuscleRegion[] | undefined) ?? [],
+    skills: skills.data ?? [],
+    skillVariations: skillVariations.data ?? [],
+    assistanceTypes: assistanceTypes.data ?? [],
+    snatchVariations: snatchVariations.data ?? [],
+    presets: presets.data ?? [],
+    failureModes: failureModes.data ?? [],
+    snatchTags: snatchTags.data ?? [],
+    gyms: gyms.data ?? [],
+    usage,
+    // Named rather than swallowed. Without the view every count reads zero,
+    // and a zero is what will later unlock a delete button.
+    usageError: usageRows.error,
+    error: exercises.error ?? skillVariations.error ?? snatchVariations.error,
+  };
+}

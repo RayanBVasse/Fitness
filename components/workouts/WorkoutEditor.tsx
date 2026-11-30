@@ -1,0 +1,427 @@
+"use client";
+
+import { useState } from "react";
+import { Card, Empty, SectionTitle } from "@/components/ui";
+import { gymColour } from "@/components/design";
+import type { Catalogues } from "@/lib/queries";
+import { WORKSTREAM_LABELS, type Workstream } from "@/lib/types";
+
+/**
+ * The workout editor: every list the loggers choose from, in one place.
+ *
+ * Reading only, for now. What it shows first is how much history each entry
+ * is holding, because that is what decides whether it can ever be deleted —
+ * an exercise with four hundred sets behind it cannot be, and the database
+ * refuses it whatever a button says. The counts come from v_catalogue_usage.
+ *
+ * Retired entries are shown rather than hidden. This is the one screen whose
+ * job is to say what has been taken out of circulation, and later to put it
+ * back; everywhere else they are filtered out at the picker.
+ */
+
+type Tab = Workstream | "shared";
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: "snatch", label: WORKSTREAM_LABELS.snatch },
+  { key: "hypertrophy", label: WORKSTREAM_LABELS.hypertrophy },
+  { key: "calisthenics", label: WORKSTREAM_LABELS.calisthenics },
+  { key: "shared", label: "Gyms" },
+];
+
+/** What a record means in each catalogue's own terms. */
+const UNIT: Record<string, [one: string, many: string]> = {
+  exercises: ["record", "records"],
+  muscle_groups: ["exercise", "exercises"],
+  skills: ["variation", "variations"],
+  skill_variations: ["record", "records"],
+  assistance_types: ["entry", "entries"],
+  snatch_variations: ["block", "blocks"],
+  failure_modes: ["record", "records"],
+  snatch_tags: ["use", "uses"],
+  gyms: ["session", "sessions"],
+};
+
+export function WorkoutEditor(catalogues: Catalogues) {
+  const [tab, setTab] = useState<Tab>("hypertrophy");
+  const { usage, usageError } = catalogues;
+
+  const count = (catalogue: string, id: number) => usage[catalogue]?.[id] ?? 0;
+
+  return (
+    <div className="mx-auto max-w-[1120px] space-y-3.5 pt-5">
+      <header>
+        <h1 className="text-[26px] font-extrabold leading-tight">Workout editor</h1>
+        <p className="mt-0.5 text-sm text-text-dim">
+          Everything the loggers offer. Nothing holding a record is ever deleted — it is
+          retired, and goes on naming what it already holds.
+        </p>
+      </header>
+
+      {usageError ? (
+        <Card>
+          <SectionTitle tone="var(--missed)">Counts unavailable</SectionTitle>
+          <p className="text-sm leading-snug">
+            <code className="text-[12px]">v_catalogue_usage</code> could not be read, so every
+            count below shows nothing. That is the view, not your data — run migration 0028.
+          </p>
+          <p className="mt-1.5 text-[11px] text-text-faint">{usageError}</p>
+        </Card>
+      ) : null}
+
+      <div role="tablist" aria-label="Workstream" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {TABS.map(({ key, label }) => {
+          const on = tab === key;
+          const hue = key === "shared" ? null : `var(--ws-${key})`;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setTab(key)}
+              className="h-[46px] rounded-xl border px-1 text-sm font-bold"
+              style={
+                on
+                  ? {
+                      background: hue ?? "var(--text)",
+                      borderColor: hue ?? "var(--text)",
+                      color: "var(--accent-text)",
+                    }
+                  : {
+                      background: hue ? `var(--ws-${key}-tint)` : "var(--surface-2)",
+                      borderColor: hue ? `var(--ws-${key}-line)` : "var(--border)",
+                      color: hue ? `var(--ws-${key}-fg)` : "var(--text-dim)",
+                    }
+              }
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "hypertrophy" ? (
+        <Hypertrophy catalogues={catalogues} count={count} />
+      ) : tab === "calisthenics" ? (
+        <Calisthenics catalogues={catalogues} count={count} />
+      ) : tab === "snatch" ? (
+        <Snatch catalogues={catalogues} count={count} />
+      ) : (
+        <Shared catalogues={catalogues} count={count} />
+      )}
+    </div>
+  );
+}
+
+type Counter = (catalogue: string, id: number) => number;
+type Part = { catalogues: Catalogues; count: Counter };
+
+/* -------------------------------------------------------------------------
+ * One row. Name on the left with whatever it needs saying about it, and on
+ * the right what it is holding — which is the number that will decide what
+ * the next phase may offer.
+ * ---------------------------------------------------------------------- */
+function Row({
+  name,
+  retired,
+  notes,
+  records,
+  catalogue,
+  dot,
+}: {
+  name: string;
+  retired: boolean;
+  /** Short facts about the entry, shown after the name. */
+  notes?: (string | null | false)[];
+  records: number;
+  catalogue: string;
+  /** A colour the entry carries elsewhere in the app, such as a gym's. */
+  dot?: string;
+}) {
+  const [one, many] = UNIT[catalogue] ?? ["record", "records"];
+  const said = notes?.filter((n): n is string => Boolean(n)) ?? [];
+
+  return (
+    <li className="flex items-baseline justify-between gap-3 border-t border-border py-2 first:border-t-0">
+      <span className="min-w-0">
+        {dot ? (
+          <span
+            className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle"
+            style={{ background: dot, opacity: retired ? 0.4 : 1 }}
+            aria-hidden
+          />
+        ) : null}
+        <span
+          className="text-sm font-semibold"
+          style={{ color: retired ? "var(--text-faint)" : "var(--text)" }}
+        >
+          {name}
+        </span>
+        {retired ? (
+          <span
+            className="ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+            style={{ background: "var(--surface-2)", color: "var(--text-faint)" }}
+          >
+            retired
+          </span>
+        ) : null}
+        {said.length > 0 ? (
+          <span className="ml-2 text-[11px] text-text-faint">{said.join(" · ")}</span>
+        ) : null}
+      </span>
+      <span
+        className="tnum shrink-0 text-[11px]"
+        style={{ color: records > 0 ? "var(--text-dim)" : "var(--text-faint)" }}
+      >
+        {records > 0 ? `${records} ${records === 1 ? one : many}` : "nothing yet"}
+      </span>
+    </li>
+  );
+}
+
+function List({ children }: { children: React.ReactNode }) {
+  return <ul className="mt-1">{children}</ul>;
+}
+
+/* ---- hypertrophy ------------------------------------------------------- */
+function Hypertrophy({ catalogues, count }: Part) {
+  const { exercises, muscleGroups, muscleRegions } = catalogues;
+
+  // Groups in the order the pickers show them: by region, then whatever the
+  // regions leave out. A group in no region is reachable only under "All",
+  // which is worth seeing on this screen rather than discovering later.
+  const inRegions = new Set(muscleRegions.flatMap((r) => r.groups));
+  const ordered = [
+    ...muscleRegions.map((region) => ({
+      region: region.name,
+      groups: region.groups
+        .map((slug) => muscleGroups.find((g) => g.slug === slug))
+        .filter((g): g is NonNullable<typeof g> => Boolean(g)),
+    })),
+    {
+      region: "In no region",
+      groups: muscleGroups.filter((g) => !inRegions.has(g.slug)),
+    },
+  ].filter((r) => r.groups.length > 0);
+
+  return (
+    <>
+      {ordered.map(({ region, groups }) => (
+        <Card key={region}>
+          <SectionTitle
+            aside={region === "In no region" ? "reachable only under All" : undefined}
+          >
+            {region}
+          </SectionTitle>
+          {groups.map((group) => {
+            const rows = exercises.filter((e) => e.muscle_group_id === group.id);
+            return (
+              <div key={group.id} className="mt-2 first:mt-0">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span
+                    className="text-[11px] font-bold uppercase tracking-wide"
+                    style={{ color: group.is_active ? "var(--text-dim)" : "var(--text-faint)" }}
+                  >
+                    {group.name}
+                    {group.is_active ? "" : " · retired"}
+                  </span>
+                  <span className="tnum text-[11px] text-text-faint">
+                    {rows.length} {rows.length === 1 ? "exercise" : "exercises"}
+                  </span>
+                </div>
+                {rows.length === 0 ? (
+                  <Empty>Nothing filed here yet.</Empty>
+                ) : (
+                  <List>
+                    {rows.map((e) => (
+                      <Row
+                        key={e.id}
+                        name={e.name}
+                        retired={!e.is_active}
+                        notes={[e.is_unilateral && "one side at a time"]}
+                        records={count("exercises", e.id)}
+                        catalogue="exercises"
+                      />
+                    ))}
+                  </List>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+      ))}
+    </>
+  );
+}
+
+/* ---- calisthenics ------------------------------------------------------ */
+function Calisthenics({ catalogues, count }: Part) {
+  const { skills, skillVariations, assistanceTypes } = catalogues;
+
+  return (
+    <>
+      {skills.map((skill) => {
+        const rows = skillVariations.filter((v) => v.skill_id === skill.id);
+        return (
+          <Card key={skill.id}>
+            <SectionTitle
+              aside={`${rows.length} ${rows.length === 1 ? "variation" : "variations"}`}
+            >
+              {skill.name}
+              {skill.is_active ? "" : " · retired"}
+            </SectionTitle>
+            {rows.length === 0 ? (
+              <Empty>No variations yet.</Empty>
+            ) : (
+              <List>
+                {rows.map((v) => (
+                  <Row
+                    key={v.id}
+                    name={v.name}
+                    retired={!v.is_active}
+                    notes={[
+                      v.min_hold_seconds != null && `holds ${v.min_hold_seconds}s`,
+                      v.requires_no_kick && "no kick",
+                      v.requires_controlled_ascent && "controlled up",
+                      v.requires_controlled_descent && "controlled down",
+                    ]}
+                    records={count("skill_variations", v.id)}
+                    catalogue="skill_variations"
+                  />
+                ))}
+              </List>
+            )}
+          </Card>
+        );
+      })}
+
+      <Card>
+        <SectionTitle>Assistance</SectionTitle>
+        <List>
+          {assistanceTypes.map((a) => (
+            <Row
+              key={a.id}
+              name={a.name}
+              retired={!a.is_active}
+              records={count("assistance_types", a.id)}
+              catalogue="assistance_types"
+            />
+          ))}
+        </List>
+      </Card>
+    </>
+  );
+}
+
+/* ---- snatch ------------------------------------------------------------ */
+function Snatch({ catalogues, count }: Part) {
+  const { snatchVariations, presets, failureModes, snatchTags } = catalogues;
+
+  return (
+    <>
+      <Card>
+        <SectionTitle>Variations</SectionTitle>
+        <p className="text-[11px] leading-snug text-text-dim">
+          Whether a variation counts as a full lift decides which blocks a stand rate is
+          computed over. Warm-ups, pulls and drills are lifts that do not count.
+        </p>
+        <List>
+          {snatchVariations.map((v) => (
+            <Row
+              key={v.id}
+              name={v.name}
+              retired={!v.is_active}
+              notes={[v.counts_as_full_lift ? "full lift" : "not a full lift"]}
+              records={count("snatch_variations", v.id)}
+              catalogue="snatch_variations"
+            />
+          ))}
+        </List>
+      </Card>
+
+      <Card>
+        <SectionTitle aside="nothing references these">Weight presets</SectionTitle>
+        <p className="text-[11px] leading-snug text-text-dim">
+          The keypad&rsquo;s loads. A block records its weight as a number, not as a reference
+          to this list, so changing it cannot touch a lift already logged.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {presets.map((p) => (
+            <span
+              key={p.weight_kg}
+              className="tnum rounded-full border px-2.5 py-1 text-xs font-semibold"
+              style={{
+                borderColor: p.is_active ? "var(--border)" : "transparent",
+                background: p.is_active ? "var(--surface-2)" : "transparent",
+                color: p.is_active ? "var(--text)" : "var(--text-faint)",
+                textDecoration: p.is_active ? undefined : "line-through",
+              }}
+            >
+              {p.weight_kg} kg
+            </span>
+          ))}
+        </div>
+      </Card>
+
+      <Card>
+        <SectionTitle>Failure modes</SectionTitle>
+        <List>
+          {failureModes.map((f) => (
+            <Row
+              key={f.id}
+              name={f.name}
+              retired={!f.is_active}
+              notes={[f.implies_received && "the bar was received overhead"]}
+              records={count("failure_modes", f.id)}
+              catalogue="failure_modes"
+            />
+          ))}
+        </List>
+      </Card>
+
+      <Card>
+        <SectionTitle>Technique tags</SectionTitle>
+        <List>
+          {snatchTags.map((t) => (
+            <Row
+              key={t.id}
+              name={t.name}
+              retired={!t.is_active}
+              notes={[t.kind]}
+              records={count("snatch_tags", t.id)}
+              catalogue="snatch_tags"
+            />
+          ))}
+        </List>
+      </Card>
+    </>
+  );
+}
+
+/* ---- shared ------------------------------------------------------------ */
+function Shared({ catalogues, count }: Part) {
+  return (
+    <Card>
+      <SectionTitle>Gyms</SectionTitle>
+      <p className="text-[11px] leading-snug text-text-dim">
+        Loads are not comparable across gyms, because the machines differ. Which gym a session
+        was at is part of what a set means, so a gym you stop using is retired rather than
+        removed.
+      </p>
+      <List>
+        {catalogues.gyms.map((gym) => (
+          <Row
+            key={gym.id}
+            name={gym.name}
+            retired={!gym.is_active}
+            // The colour its chip carries on Today and the day editor, so
+            // this page and the loggers agree about which gym is which.
+            dot={gymColour(gym.id)}
+            records={count("gyms", gym.id)}
+            catalogue="gyms"
+          />
+        ))}
+      </List>
+    </Card>
+  );
+}

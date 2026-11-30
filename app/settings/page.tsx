@@ -47,9 +47,15 @@ export default async function SettingsPage() {
             }
           />
         </dl>
-        <p className="mt-3 text-[11px] text-text-faint">
-          Editing libraries from this screen arrives with Phase 2; for now they are managed in the
-          seed migration.
+        <Link
+          href="/workouts"
+          className="mt-3 inline-flex min-h-[40px] items-center rounded-[var(--radius)] px-4 text-sm font-bold"
+          style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+        >
+          Open the workout editor
+        </Link>
+        <p className="mt-2 text-[11px] text-text-faint">
+          Every list the loggers offer, with how much history each entry holds.
         </p>
       </Card>
 
