@@ -17,6 +17,42 @@ import { londonToday } from "@/lib/time";
 
 const uuid = z.string().uuid();
 
+/**
+ * The lists the loggers choose from, and the columns the editor may set on
+ * each. A whitelist, for the reason save_check_in keeps one: a payload must
+ * not be able to name a table, or a column, that this app did not intend to
+ * expose. Anything outside it is refused rather than dropped, so a typo in a
+ * field name is a visible error and not a silently ignored edit.
+ *
+ * `slug` is not here. It is set once from the name and never changed again:
+ * code looks up `full_snatch`, and the muscle_regions setting is a list of
+ * muscle group slugs, so a slug that moved when something was renamed would
+ * break a reference that has no other way of being found.
+ */
+const CATALOGUES = {
+  exercises: ["muscle_group_id", "is_unilateral"],
+  muscle_groups: [],
+  skills: [],
+  skill_variations: [
+    "skill_id",
+    "min_hold_seconds",
+    "requires_no_kick",
+    "requires_controlled_ascent",
+    "requires_controlled_descent",
+    "criteria_notes",
+  ],
+  assistance_types: [],
+  snatch_variations: ["counts_as_full_lift"],
+  failure_modes: ["implies_received"],
+  snatch_tags: ["kind"],
+  gyms: [],
+} as const satisfies Record<string, readonly string[]>;
+
+type CatalogueName = keyof typeof CATALOGUES;
+const CATALOGUE_NAMES = Object.keys(CATALOGUES) as [CatalogueName, ...CatalogueName[]];
+const catalogue = z.enum(CATALOGUE_NAMES);
+const catalogueId = z.number().int().positive();
+
 const Actions = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("start_session"),
@@ -286,6 +322,41 @@ const Actions = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("delete_weight_block"),
     weight_block_id: uuid,
+  }),
+  z.object({
+    action: z.literal("save_catalogue_item"),
+    catalogue,
+    /** Absent to add one. Present to edit the entry with that id. */
+    id: catalogueId.optional(),
+    name: z.string().trim().min(1).max(80),
+    sort_order: z.number().int().min(0).max(32767).optional(),
+    /** Columns from this catalogue's whitelist, and nothing else. */
+    fields: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+      .optional(),
+  }),
+  z.object({
+    action: z.literal("set_catalogue_active"),
+    catalogue,
+    id: catalogueId,
+    is_active: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("delete_catalogue_item"),
+    catalogue,
+    id: catalogueId,
+  }),
+  z.object({
+    action: z.literal("save_muscle_regions"),
+    regions: z
+      .array(
+        z.object({
+          slug: z.string().trim().min(1).max(40),
+          name: z.string().trim().min(1).max(60),
+          groups: z.array(z.string().trim().min(1).max(40)).max(40),
+        }),
+      )
+      .max(20),
   }),
 ]);
 
@@ -1344,6 +1415,133 @@ export async function POST(request: Request) {
         if (owner) await pruneEmptyBlock(db, owner.session_id, "snatch");
         return NextResponse.json({ deleted: input.weight_block_id });
       }
+
+      /* ---- the catalogues the loggers choose from -------------------- */
+
+      case "save_catalogue_item": {
+        const allowed: readonly string[] = CATALOGUES[input.catalogue];
+        const extra = Object.entries(input.fields ?? {});
+        const unknown = extra.filter(([key]) => !allowed.includes(key)).map(([key]) => key);
+        if (unknown.length) {
+          return NextResponse.json(
+            {
+              error: `${input.catalogue} has no field ${unknown.join(", ")}.`,
+            },
+            { status: 422 },
+          );
+        }
+        const fields = Object.fromEntries(extra);
+
+        // Two entries with one name in one list is almost always a second
+        // copy of something that is already there — and when the match is
+        // retired, it is the entry this edit was reaching for.
+        const { data: clashes, error: clashError } = await db
+          .from(input.catalogue)
+          .select("id, name, is_active")
+          .ilike("name", input.name);
+        if (clashError) throw clashError;
+        const clash = (clashes ?? []).find((row) => row.id !== input.id);
+        if (clash) {
+          return NextResponse.json(
+            {
+              error: clash.is_active
+                ? `"${clash.name}" is already in this list.`
+                : `"${clash.name}" is already in this list, retired. Restore it rather than adding a second.`,
+            },
+            { status: 409 },
+          );
+        }
+
+        if (input.id) {
+          // The slug stays as it was. A rename changes the label on every
+          // record already filed under this entry, which is right for a
+          // correction and wrong for a different thing — the screen says so
+          // before it sends this.
+          const { data, error } = await db
+            .from(input.catalogue)
+            .update(patch({ name: input.name, sort_order: input.sort_order, ...fields }))
+            .eq("id", input.id)
+            .select()
+            .single();
+          if (error) throw error;
+          return NextResponse.json({ item: data, created: false });
+        }
+
+        const { data: taken, error: takenError } = await db
+          .from(input.catalogue)
+          .select("slug");
+        if (takenError) throw takenError;
+        const slug = uniqueSlug(input.name, new Set((taken ?? []).map((r) => r.slug)));
+
+        const { data, error } = await db
+          .from(input.catalogue)
+          .insert({
+            slug,
+            name: input.name,
+            // Last in its list unless placed. A new entry arriving in the
+            // middle of a picker you know by position is its own small cost.
+            sort_order: input.sort_order ?? 900,
+            is_active: true,
+            ...fields,
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        return NextResponse.json({ item: data, created: true });
+      }
+
+      case "set_catalogue_active": {
+        const { data, error } = await db
+          .from(input.catalogue)
+          .update({ is_active: input.is_active })
+          .eq("id", input.id)
+          .select()
+          .single();
+        if (error) throw error;
+        return NextResponse.json({ item: data });
+      }
+
+      case "delete_catalogue_item": {
+        // The database refuses this anyway — the references are NOT NULL with
+        // no ON DELETE — but it refuses with a constraint name. Checked here
+        // so the answer says what is actually in the way.
+        const { data: usage, error: usageError } = await db
+          .from("v_catalogue_usage")
+          .select("records")
+          .eq("catalogue", input.catalogue)
+          .eq("item_id", input.id)
+          .maybeSingle();
+        if (usageError) throw usageError;
+
+        const records = Number(usage?.records ?? 0);
+        if (records > 0) {
+          return NextResponse.json(
+            {
+              error: `This holds ${records} record${records === 1 ? "" : "s"}, so it cannot be deleted. Retire it instead — the records keep its name.`,
+            },
+            { status: 409 },
+          );
+        }
+
+        const { error } = await db.from(input.catalogue).delete().eq("id", input.id);
+        if (error) throw error;
+        return NextResponse.json({ deleted: input.id });
+      }
+
+      case "save_muscle_regions": {
+        // Regions are a grouping of muscle group slugs, kept in settings
+        // rather than a table. A group in no region is still reachable under
+        // "All", so this is not validated against the groups that exist —
+        // a slug that no longer matches simply groups nothing.
+        const { data, error } = await db
+          .from("settings")
+          .update({ value: input.regions })
+          .eq("key", "muscle_regions")
+          .select()
+          .single();
+        if (error) throw error;
+        return NextResponse.json({ setting: data });
+      }
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -1440,4 +1638,28 @@ async function pruneEmptyBlock(
     .eq("session_id", sessionId)
     .eq("workstream", workstream)
     .is("notes", null);
+}
+
+
+/**
+ * A slug from a name, unique within its own list.
+ *
+ * Set once, at creation, and never revised: `full_snatch` is looked up by
+ * name in code, and muscle_regions is a list of muscle group slugs. A slug
+ * that followed a rename would quietly break a reference with no other way
+ * of being found.
+ */
+function uniqueSlug(name: string, taken: Set<string>): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 40) || "item";
+  if (!taken.has(base)) return base;
+  for (let n = 2; n < 100; n += 1) {
+    const candidate = `${base}_${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${base}_${Date.now()}`;
 }

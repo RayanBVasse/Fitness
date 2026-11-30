@@ -3,16 +3,19 @@
 import { useState } from "react";
 import { Card, Empty, SectionTitle } from "@/components/ui";
 import { gymColour } from "@/components/design";
+import { ItemEditor } from "@/components/workouts/ItemEditor";
 import type { Catalogues } from "@/lib/queries";
 import { WORKSTREAM_LABELS, type Workstream } from "@/lib/types";
 
 /**
  * The workout editor: every list the loggers choose from, in one place.
  *
- * Reading only, for now. What it shows first is how much history each entry
- * is holding, because that is what decides whether it can ever be deleted —
- * an exercise with four hundred sets behind it cannot be, and the database
- * refuses it whatever a button says. The counts come from v_catalogue_usage.
+ * What it shows first is how much history each entry is holding, because
+ * that is what decides whether it can ever be deleted — an exercise with
+ * four hundred sets behind it cannot be, and the database refuses it
+ * whatever a button says. The counts come from v_catalogue_usage.
+ *
+ * Hypertrophy is editable; the other three lists are still read-only.
  *
  * Retired entries are shown rather than hidden. This is the one screen whose
  * job is to say what has been taken out of circulation, and later to put it
@@ -41,11 +44,27 @@ const UNIT: Record<string, [one: string, many: string]> = {
   gyms: ["session", "sessions"],
 };
 
+/** What the editor column is pointed at. `id` null means adding one. */
+type Selection = {
+  kind: "exercise" | "muscle_group";
+  id: number | null;
+  /** The group a new exercise is being added inside. */
+  groupId?: number | null;
+};
+
 export function WorkoutEditor(catalogues: Catalogues) {
   const [tab, setTab] = useState<Tab>("hypertrophy");
+  const [selected, setSelected] = useState<Selection | null>(null);
   const { usage, usageError } = catalogues;
 
   const count = (catalogue: string, id: number) => usage[catalogue]?.[id] ?? 0;
+
+  const chosen =
+    selected === null
+      ? null
+      : selected.kind === "exercise"
+        ? (catalogues.exercises.find((e) => e.id === selected.id) ?? null)
+        : (catalogues.muscleGroups.find((g) => g.id === selected.id) ?? null);
 
   return (
     <div className="mx-auto max-w-[1120px] space-y-3.5 pt-5">
@@ -101,7 +120,45 @@ export function WorkoutEditor(catalogues: Catalogues) {
       </div>
 
       {tab === "hypertrophy" ? (
-        <Hypertrophy catalogues={catalogues} count={count} />
+        <div className="grid grid-cols-1 items-start gap-3.5 min-[900px]:grid-cols-[1.6fr_1fr]">
+          <div className="space-y-3.5">
+            <Hypertrophy
+              catalogues={catalogues}
+              count={count}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </div>
+          <div className="min-[900px]:sticky min-[900px]:top-4">
+            <Card>
+              {selected ? (
+                <ItemEditor
+                  kind={selected.kind}
+                  item={selected.id === null ? null : chosen}
+                  records={selected.id === null ? 0 : count(selected.kind === "exercise" ? "exercises" : "muscle_groups", selected.id)}
+                  muscleGroups={catalogues.muscleGroups}
+                  muscleRegions={catalogues.muscleRegions}
+                  defaultMuscleGroupId={selected.groupId ?? null}
+                  onDone={() => setSelected(null)}
+                />
+              ) : (
+                <>
+                  <SectionTitle>Edit</SectionTitle>
+                  <p className="text-sm leading-snug text-text-dim">
+                    Choose an exercise or a muscle group to change it, or add one.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSelected({ kind: "muscle_group", id: null })}
+                    className="mt-3 min-h-[40px] w-full rounded-[var(--radius)] border border-dashed border-border text-sm font-semibold text-text-dim"
+                  >
+                    + New muscle group
+                  </button>
+                </>
+              )}
+            </Card>
+          </div>
+        </div>
       ) : tab === "calisthenics" ? (
         <Calisthenics catalogues={catalogues} count={count} />
       ) : tab === "snatch" ? (
@@ -128,6 +185,8 @@ function Row({
   records,
   catalogue,
   dot,
+  onSelect,
+  selected,
 }: {
   name: string;
   retired: boolean;
@@ -137,12 +196,26 @@ function Row({
   catalogue: string;
   /** A colour the entry carries elsewhere in the app, such as a gym's. */
   dot?: string;
+  /** Given where the list is editable. Without it the row is text. */
+  onSelect?: () => void;
+  selected?: boolean;
 }) {
   const [one, many] = UNIT[catalogue] ?? ["record", "records"];
   const said = notes?.filter((n): n is string => Boolean(n)) ?? [];
 
+  const Tag = onSelect ? "button" : "span";
+
   return (
-    <li className="flex items-baseline justify-between gap-3 border-t border-border py-2 first:border-t-0">
+    <li className="border-t border-border first:border-t-0">
+      <Tag
+        {...(onSelect
+          ? { type: "button" as const, onClick: onSelect, "aria-pressed": Boolean(selected) }
+          : {})}
+        className={`flex w-full items-baseline justify-between gap-3 py-2 text-left ${
+          onSelect ? "rounded-[var(--radius)] px-1.5 -mx-1.5" : ""
+        }`}
+        style={selected ? { background: "var(--surface-2)" } : undefined}
+      >
       <span className="min-w-0">
         {dot ? (
           <span
@@ -175,6 +248,7 @@ function Row({
       >
         {records > 0 ? `${records} ${records === 1 ? one : many}` : "nothing yet"}
       </span>
+      </Tag>
     </li>
   );
 }
@@ -184,7 +258,15 @@ function List({ children }: { children: React.ReactNode }) {
 }
 
 /* ---- hypertrophy ------------------------------------------------------- */
-function Hypertrophy({ catalogues, count }: Part) {
+function Hypertrophy({
+  catalogues,
+  count,
+  selected,
+  onSelect,
+}: Part & {
+  selected: Selection | null;
+  onSelect: (selection: Selection) => void;
+}) {
   const { exercises, muscleGroups, muscleRegions } = catalogues;
 
   // Groups in the order the pickers show them: by region, then whatever the
@@ -218,13 +300,16 @@ function Hypertrophy({ catalogues, count }: Part) {
             return (
               <div key={group.id} className="mt-2 first:mt-0">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span
-                    className="text-[11px] font-bold uppercase tracking-wide"
+                  <button
+                    type="button"
+                    onClick={() => onSelect({ kind: "muscle_group", id: group.id })}
+                    aria-pressed={selected?.kind === "muscle_group" && selected.id === group.id}
+                    className="text-[11px] font-bold uppercase tracking-wide underline-offset-2 hover:underline"
                     style={{ color: group.is_active ? "var(--text-dim)" : "var(--text-faint)" }}
                   >
                     {group.name}
                     {group.is_active ? "" : " · retired"}
-                  </span>
+                  </button>
                   <span className="tnum text-[11px] text-text-faint">
                     {rows.length} {rows.length === 1 ? "exercise" : "exercises"}
                   </span>
@@ -241,10 +326,21 @@ function Hypertrophy({ catalogues, count }: Part) {
                         notes={[e.is_unilateral && "one side at a time"]}
                         records={count("exercises", e.id)}
                         catalogue="exercises"
+                        selected={selected?.kind === "exercise" && selected.id === e.id}
+                        onSelect={() => onSelect({ kind: "exercise", id: e.id })}
                       />
                     ))}
                   </List>
                 )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelect({ kind: "exercise", id: null, groupId: group.id })
+                  }
+                  className="mt-1 text-[11px] font-semibold text-text-faint underline underline-offset-2"
+                >
+                  + New exercise in {group.name}
+                </button>
               </div>
             );
           })}
