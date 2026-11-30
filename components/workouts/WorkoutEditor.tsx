@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Card, Empty, SectionTitle } from "@/components/ui";
 import { gymColour } from "@/components/design";
-import { ItemEditor } from "@/components/workouts/ItemEditor";
+import { ItemEditor, type CatalogueItem, type ItemKind } from "@/components/workouts/ItemEditor";
 import type { Catalogues } from "@/lib/queries";
 import { WORKSTREAM_LABELS, type Workstream } from "@/lib/types";
 
@@ -15,7 +15,7 @@ import { WORKSTREAM_LABELS, type Workstream } from "@/lib/types";
  * four hundred sets behind it cannot be, and the database refuses it
  * whatever a button says. The counts come from v_catalogue_usage.
  *
- * Hypertrophy is editable; the other three lists are still read-only.
+ * Hypertrophy and calisthenics are editable; snatch and gyms are not yet.
  *
  * Retired entries are shown rather than hidden. This is the one screen whose
  * job is to say what has been taken out of circulation, and later to put it
@@ -46,10 +46,19 @@ const UNIT: Record<string, [one: string, many: string]> = {
 
 /** What the editor column is pointed at. `id` null means adding one. */
 type Selection = {
-  kind: "exercise" | "muscle_group";
+  kind: ItemKind;
   id: number | null;
-  /** The group a new exercise is being added inside. */
-  groupId?: number | null;
+  /** The muscle group or skill a new entry is being added inside. */
+  parentId?: number | null;
+};
+
+/** Which list each kind lives in, for looking the entry and its count up. */
+const OF: Record<ItemKind, string> = {
+  exercise: "exercises",
+  muscle_group: "muscle_groups",
+  skill: "skills",
+  skill_variation: "skill_variations",
+  assistance_type: "assistance_types",
 };
 
 export function WorkoutEditor(catalogues: Catalogues) {
@@ -59,12 +68,40 @@ export function WorkoutEditor(catalogues: Catalogues) {
 
   const count = (catalogue: string, id: number) => usage[catalogue]?.[id] ?? 0;
 
+  const lists: Record<ItemKind, CatalogueItem[]> = {
+    exercise: catalogues.exercises,
+    muscle_group: catalogues.muscleGroups,
+    skill: catalogues.skills,
+    skill_variation: catalogues.skillVariations,
+    assistance_type: catalogues.assistanceTypes,
+  };
+
   const chosen =
-    selected === null
+    selected === null || selected.id === null
       ? null
-      : selected.kind === "exercise"
-        ? (catalogues.exercises.find((e) => e.id === selected.id) ?? null)
-        : (catalogues.muscleGroups.find((g) => g.id === selected.id) ?? null);
+      : (lists[selected.kind].find((row) => row.id === selected.id) ?? null);
+
+  /** The editor column, the same on every editable tab. */
+  const editor = (emptyPrompt: React.ReactNode) => (
+    <div className="min-[900px]:sticky min-[900px]:top-4">
+      <Card>
+        {selected ? (
+          <ItemEditor
+            kind={selected.kind}
+            item={chosen}
+            records={selected.id === null ? 0 : count(OF[selected.kind], selected.id)}
+            muscleGroups={catalogues.muscleGroups}
+            muscleRegions={catalogues.muscleRegions}
+            skills={catalogues.skills}
+            defaultParentId={selected.parentId ?? null}
+            onDone={() => setSelected(null)}
+          />
+        ) : (
+          emptyPrompt
+        )}
+      </Card>
+    </div>
+  );
 
   return (
     <div className="mx-auto max-w-[1120px] space-y-3.5 pt-5">
@@ -129,44 +166,61 @@ export function WorkoutEditor(catalogues: Catalogues) {
               onSelect={setSelected}
             />
           </div>
-          <div className="min-[900px]:sticky min-[900px]:top-4">
-            <Card>
-              {selected ? (
-                <ItemEditor
-                  kind={selected.kind}
-                  item={selected.id === null ? null : chosen}
-                  records={selected.id === null ? 0 : count(selected.kind === "exercise" ? "exercises" : "muscle_groups", selected.id)}
-                  muscleGroups={catalogues.muscleGroups}
-                  muscleRegions={catalogues.muscleRegions}
-                  defaultMuscleGroupId={selected.groupId ?? null}
-                  onDone={() => setSelected(null)}
-                />
-              ) : (
-                <>
-                  <SectionTitle>Edit</SectionTitle>
-                  <p className="text-sm leading-snug text-text-dim">
-                    Choose an exercise or a muscle group to change it, or add one.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSelected({ kind: "muscle_group", id: null })}
-                    className="mt-3 min-h-[40px] w-full rounded-[var(--radius)] border border-dashed border-border text-sm font-semibold text-text-dim"
-                  >
-                    + New muscle group
-                  </button>
-                </>
-              )}
-            </Card>
-          </div>
+          {editor(
+            <>
+              <SectionTitle>Edit</SectionTitle>
+              <p className="text-sm leading-snug text-text-dim">
+                Choose an exercise or a muscle group to change it, or add one.
+              </p>
+              <AddButton onClick={() => setSelected({ kind: "muscle_group", id: null })}>
+                + New muscle group
+              </AddButton>
+            </>,
+          )}
         </div>
       ) : tab === "calisthenics" ? (
-        <Calisthenics catalogues={catalogues} count={count} />
+        <div className="grid grid-cols-1 items-start gap-3.5 min-[900px]:grid-cols-[1.6fr_1fr]">
+          <div className="space-y-3.5">
+            <Calisthenics
+              catalogues={catalogues}
+              count={count}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </div>
+          {editor(
+            <>
+              <SectionTitle>Edit</SectionTitle>
+              <p className="text-sm leading-snug text-text-dim">
+                Choose a skill, a variation or an assistance to change it, or add one.
+              </p>
+              <AddButton onClick={() => setSelected({ kind: "skill", id: null })}>
+                + New skill
+              </AddButton>
+              <AddButton onClick={() => setSelected({ kind: "assistance_type", id: null })}>
+                + New assistance
+              </AddButton>
+            </>,
+          )}
+        </div>
       ) : tab === "snatch" ? (
         <Snatch catalogues={catalogues} count={count} />
       ) : (
         <Shared catalogues={catalogues} count={count} />
       )}
     </div>
+  );
+}
+
+function AddButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mt-2 min-h-[40px] w-full rounded-[var(--radius)] border border-dashed border-border text-sm font-semibold text-text-dim"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -335,7 +389,7 @@ function Hypertrophy({
                 <button
                   type="button"
                   onClick={() =>
-                    onSelect({ kind: "exercise", id: null, groupId: group.id })
+                    onSelect({ kind: "exercise", id: null, parentId: group.id })
                   }
                   className="mt-1 text-[11px] font-semibold text-text-faint underline underline-offset-2"
                 >
@@ -351,7 +405,15 @@ function Hypertrophy({
 }
 
 /* ---- calisthenics ------------------------------------------------------ */
-function Calisthenics({ catalogues, count }: Part) {
+function Calisthenics({
+  catalogues,
+  count,
+  selected,
+  onSelect,
+}: Part & {
+  selected: Selection | null;
+  onSelect: (selection: Selection) => void;
+}) {
   const { skills, skillVariations, assistanceTypes } = catalogues;
 
   return (
@@ -363,8 +425,15 @@ function Calisthenics({ catalogues, count }: Part) {
             <SectionTitle
               aside={`${rows.length} ${rows.length === 1 ? "variation" : "variations"}`}
             >
-              {skill.name}
-              {skill.is_active ? "" : " · retired"}
+              <button
+                type="button"
+                onClick={() => onSelect({ kind: "skill", id: skill.id })}
+                aria-pressed={selected?.kind === "skill" && selected.id === skill.id}
+                className="uppercase underline-offset-2 hover:underline"
+              >
+                {skill.name}
+                {skill.is_active ? "" : " · retired"}
+              </button>
             </SectionTitle>
             {rows.length === 0 ? (
               <Empty>No variations yet.</Empty>
@@ -376,6 +445,9 @@ function Calisthenics({ catalogues, count }: Part) {
                     name={v.name}
                     retired={!v.is_active}
                     notes={[
+                      // Level ranks inside this skill only. Said as "L3"
+                      // here, as the logger says it.
+                      v.difficulty != null && `L${v.difficulty}`,
                       v.min_hold_seconds != null && `holds ${v.min_hold_seconds}s`,
                       v.requires_no_kick && "no kick",
                       v.requires_controlled_ascent && "controlled up",
@@ -383,10 +455,21 @@ function Calisthenics({ catalogues, count }: Part) {
                     ]}
                     records={count("skill_variations", v.id)}
                     catalogue="skill_variations"
+                    selected={selected?.kind === "skill_variation" && selected.id === v.id}
+                    onSelect={() => onSelect({ kind: "skill_variation", id: v.id })}
                   />
                 ))}
               </List>
             )}
+            <button
+              type="button"
+              onClick={() =>
+                onSelect({ kind: "skill_variation", id: null, parentId: skill.id })
+              }
+              className="mt-1 text-[11px] font-semibold text-text-faint underline underline-offset-2"
+            >
+              + New variation of {skill.name}
+            </button>
           </Card>
         );
       })}
@@ -401,6 +484,8 @@ function Calisthenics({ catalogues, count }: Part) {
               retired={!a.is_active}
               records={count("assistance_types", a.id)}
               catalogue="assistance_types"
+              selected={selected?.kind === "assistance_type" && selected.id === a.id}
+              onSelect={() => onSelect({ kind: "assistance_type", id: a.id })}
             />
           ))}
         </List>

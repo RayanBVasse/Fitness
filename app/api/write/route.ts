@@ -35,6 +35,10 @@ const CATALOGUES = {
   skills: [],
   skill_variations: [
     "skill_id",
+    // An ordinal rank within one skill, never across skills (0017). A
+    // variation that is not part of a progression keeps it null rather than
+    // being numbered into one.
+    "difficulty",
     "min_hold_seconds",
     "requires_no_kick",
     "requires_controlled_ascent",
