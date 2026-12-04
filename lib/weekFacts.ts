@@ -39,6 +39,8 @@ export interface WeekSnatchBlock {
   is_substantiated: boolean;
   is_warmup: boolean;
   quality_10: number | null;
+  /** The block's recorded failure mode, where one was named. */
+  failure_mode: string | null;
   notes: string | null;
 }
 
@@ -102,7 +104,7 @@ export async function getRangeFacts(
         c
           .from("v_snatch_blocks")
           .select(
-            "session_date, weight_kg, variation, counts_as_full_lift, attempts, full_stand_successes, received_not_stood, is_substantiated, is_warmup, quality_10, notes, provenance",
+            "session_date, weight_kg, variation, counts_as_full_lift, attempts, full_stand_successes, received_not_stood, is_substantiated, is_warmup, quality_10, failure_mode, notes, provenance",
           )
           .gte("session_date", weekStart)
           .lte("session_date", weekEnd),

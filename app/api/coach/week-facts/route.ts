@@ -3,6 +3,7 @@ import { adminClient } from "@/lib/supabase";
 import { composeWeekBrief } from "@/lib/weekBrief";
 import { getWeekFacts } from "@/lib/weekFacts";
 import { getPreviousReport } from "@/lib/queries";
+import { getWeekAnalysis } from "@/lib/coach/weekAnalysisQuery";
 import { redactDeep } from "@/lib/coach/verify";
 import { ANALYSIS_VERSION, addDaysIso, mondayOf } from "@/lib/coach/report";
 import { londonToday } from "@/lib/time";
@@ -52,8 +53,9 @@ export async function GET(request: Request) {
     );
   }
 
-  const [facts, previous, people] = await Promise.all([
+  const [facts, analysis, previous, people] = await Promise.all([
     getWeekFacts(weekStart),
+    getWeekAnalysis(weekStart),
     getPreviousReport(weekStart),
     db.from("third_parties").select("alias, role").eq("is_active", true),
   ]);
@@ -80,6 +82,17 @@ export async function GET(request: Request) {
      */
     provenance: "logged only; reconstructed rows are excluded and counted separately",
     facts,
+    /**
+     * The week against the week before it and the four before that: per
+     * muscle group, per load, per skill variation, with the groups falling
+     * short of their own established pattern flagged.
+     *
+     * It computes and does not conclude. "Improved" and "declined" mean
+     * meaningfully, and no threshold here knows what that is — except
+     * "insufficient", which is a fact about the record rather than a
+     * judgement about training, and is determined.
+     */
+    analysis: analysis.analysis,
     brief_markdown: brief.text,
     previous_report: previous
       ? {

@@ -3,8 +3,10 @@ import { adminClient } from "@/lib/supabase";
 import { composeWeekBrief } from "@/lib/weekBrief";
 import { getWeekFacts } from "@/lib/weekFacts";
 import { getPreviousReport } from "@/lib/queries";
+import { getWeekAnalysis } from "@/lib/coach/weekAnalysisQuery";
 import { redactDeep, verifyAnswer } from "@/lib/coach/verify";
 import {
+  ADHERENCE_TO_FOLLOWED,
   ANALYSIS_VERSION,
   WeeklyReportSubmission,
   addDaysIso,
@@ -81,8 +83,9 @@ export async function POST(request: Request) {
   }
 
   /* ---- the week, recomputed here ---------------------------------------- */
-  const [facts, previous, people] = await Promise.all([
+  const [facts, analysis, previous, people] = await Promise.all([
     getWeekFacts(weekStart),
+    getWeekAnalysis(weekStart),
     getPreviousReport(weekStart),
     db.from("third_parties").select("alias, role").eq("is_active", true),
   ]);
@@ -98,6 +101,10 @@ export async function POST(request: Request) {
       week_start: weekStart,
       week_end: weekEnd,
       facts,
+      // The comparison the report was written from, kept with it. Without
+      // this the figures verify against the week's raw rows but the
+      // reasoning behind a verdict is gone.
+      analysis: analysis.analysis,
       brief_markdown: brief.text,
       previous_report: previous
         ? { week_start: previous.week_start, priorities: previous.next_week_priorities ?? [] }
@@ -158,6 +165,73 @@ export async function POST(request: Request) {
     }
   }
 
+  /* ---- the priorities go into the register, not beside it ---------------- */
+  //
+  // Follow-through already lives there, and two homes for one recommendation
+  // drift. The report keeps the ranking and points at the rows.
+  //
+  // Done before the report is stored, so the ids written into it are real. A
+  // register that refused the write leaves no report claiming otherwise.
+  let priorities = input.next_week_priorities ?? null;
+
+  if (status === "published") {
+    // What last week asked for, answered. Five readings collapse onto the
+    // four the register holds; the fuller one stays in the report.
+    for (const item of input.previous_plan_evaluation ?? []) {
+      if (!item.experiment_id) continue;
+      const { error } = await db
+        .from("experiments")
+        .update({
+          followed: ADHERENCE_TO_FOLLOWED[item.adherence],
+          outcome_note: item.outcome ?? item.note ?? null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", item.experiment_id);
+      if (error) {
+        return NextResponse.json(
+          { error: `Could not record follow-through: ${error.message}` },
+          { status: 500 },
+        );
+      }
+    }
+
+    if (priorities && priorities.length > 0) {
+      const written = [];
+      for (const p of priorities) {
+        if (p.experiment_id) {
+          written.push(p);
+          continue;
+        }
+        const { data, error } = await db
+          .from("experiments")
+          .insert({
+            kind: "recommendation",
+            title: p.target,
+            statement: p.recommendation,
+            measurement: p.measurement,
+            // What counts as a comparable observation. Without it a register
+            // entry is a wish.
+            comparison: p.observation,
+            workstream: p.workstream,
+            // Live from the Monday after the week it was written about.
+            status: "collecting",
+            started_on: addDaysIso(weekEnd, 1),
+            followed: "not_yet",
+          })
+          .select("id")
+          .single();
+        if (error) {
+          return NextResponse.json(
+            { error: `Could not record priority ${p.rank}: ${error.message}` },
+            { status: 500 },
+          );
+        }
+        written.push({ ...p, experiment_id: data.id });
+      }
+      priorities = written;
+    }
+  }
+
   const { data, error } = await db
     .from("coach_weekly_reports")
     .insert({
@@ -168,7 +242,7 @@ export async function POST(request: Request) {
       data_snapshot: snapshot,
       performance_assessment: input.performance_assessment ?? null,
       previous_plan_evaluation: input.previous_plan_evaluation ?? null,
-      next_week_priorities: input.next_week_priorities ?? null,
+      next_week_priorities: priorities,
       report_markdown: input.report_markdown,
       warnings: input.warnings,
       analysis_version: ANALYSIS_VERSION,
