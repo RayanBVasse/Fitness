@@ -150,6 +150,24 @@ const valid = {
   check("the week's own dates are not unsourced claims", dated.ok, dated.unsourced);
 }
 
+// --- the week may be read on the day it ends -------------------------------
+//
+// The schedule runs at 19:00 on the Sunday the week closes. A rule that
+// refused until Monday would have made the first scheduled run fail, and a
+// report a week late is not a weekly report.
+{
+  const sunday = "2026-11-29";
+  const weekStart = mondayOf(sunday);
+  const weekEnd = addDaysIso(weekStart, 6);
+  check("the Sunday a week ends belongs to that week", weekStart === "2026-11-23");
+  check("and is its last day", weekEnd === sunday);
+  check("so a run that day is not reading the future", !(weekEnd > sunday));
+
+  // The following week, read on the same Sunday, is.
+  const next = addDaysIso(weekStart, 7);
+  check("next week is still refused", addDaysIso(next, 6) > sunday);
+}
+
 if (failures > 0) {
   console.error(`\n${failures} failing check(s)`);
   process.exit(1);

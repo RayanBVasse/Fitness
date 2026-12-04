@@ -64,14 +64,20 @@ export async function POST(request: Request) {
       { status: 422 },
     );
   }
-  // A week is read once it is over. Reading a week still being lived would
-  // compare a part of it against whole ones.
-  if (weekEnd >= today) {
+  // A week is read on its last day at the earliest. The schedule runs on
+  // Sunday evening, which is the Sunday the week ends on — refusing until
+  // Monday would have made the first scheduled run fail, and reporting a
+  // week late is not what a weekly report is.
+  //
+  // A week read before midnight is still missing whatever happens after, so
+  // the report says so rather than leaving the reader to notice the date.
+  if (weekEnd > today) {
     return NextResponse.json(
-      { ok: false, error: `The week ending ${weekEnd} is not finished yet.` },
+      { ok: false, error: `The week ending ${weekEnd} has not started finishing yet.` },
       { status: 422 },
     );
   }
+  const readOnItsLastDay = weekEnd === today;
 
   let db;
   try {
@@ -281,7 +287,12 @@ export async function POST(request: Request) {
       previous_plan_evaluation: input.previous_plan_evaluation ?? null,
       next_week_priorities: priorities,
       report_markdown: input.report_markdown,
-      warnings: input.warnings,
+      warnings: readOnItsLastDay
+        ? [
+            `Read on ${weekEnd}, the last day of the week itself. Anything trained after this was recorded was not counted.`,
+            ...input.warnings,
+          ]
+        : input.warnings,
       analysis_version: ANALYSIS_VERSION,
       verifier_status: verifierStatus,
       unsourced_numbers: check.unsourced,

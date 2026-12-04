@@ -39,6 +39,11 @@ export async function GET(request: Request) {
   const weekStart = asked ? mondayOf(asked) : mondayOf(addDaysIso(today, -1));
   const weekEnd = addDaysIso(weekStart, 6);
 
+  // Sunday evening reads the week it is closing; every other day reads one
+  // that is over. Stated, because a reader cannot tell from the dates alone
+  // whether more is still to come.
+  const weekComplete = weekEnd < today;
+
   if (weekStart > today) {
     return NextResponse.json(
       { ok: false, error: "That week has not happened yet." },
@@ -78,6 +83,10 @@ export async function GET(request: Request) {
     week_end: weekEnd,
     /** Monday to Sunday, always. Stated so a reader cannot assume otherwise. */
     boundaries: "Monday to Sunday, Europe/London",
+    week_complete: weekComplete,
+    reading_note: weekComplete
+      ? null
+      : `This week ends today. Anything trained later today is not in these figures.`,
     /**
      * Logged rows only. Reconstructed history is excluded from every weekly
      * figure rather than averaged into one, and the count of what was set

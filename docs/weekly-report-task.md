@@ -23,8 +23,13 @@ x-coach-token: …
 ```
 
 `week` is any date in the week to read; it is snapped back to its Monday.
-Omitted, it takes the week that has just finished — which on a Sunday evening
-is the week being closed.
+Omitted, it takes the week being closed: on Sunday that is the week ending
+today, and on any other day the week that has just finished.
+
+A week may be read on its last day, which is what the Sunday schedule does.
+`week_complete` says whether it is over; when it is not, `reading_note` says
+so, the app adds the same caveat to the report's `warnings`, and anything
+trained later that evening is simply not in the figures.
 
 The response carries:
 
@@ -110,7 +115,7 @@ content-type: application/json
 
 | Status | When |
 | --- | --- |
-| 422 | `week_start` is not a Monday, the week has not finished, more than three priorities, a blank report |
+| 422 | `week_start` is not a Monday, the week has not reached its last day, more than three priorities, a blank report |
 | 409 | A different reading was published for this week in the last ten minutes. Send `force: true` if it is a genuine regeneration |
 | 503 | The database is unreachable |
 
