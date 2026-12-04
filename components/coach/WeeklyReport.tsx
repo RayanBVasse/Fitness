@@ -1,0 +1,235 @@
+"use client";
+
+import { Card, SectionTitle } from "@/components/ui";
+import { wsColour } from "@/components/ui";
+import {
+  ADHERENCE_LABELS,
+  VERDICT_LABELS,
+  type CoachWeeklyReport,
+  type Verdict,
+} from "@/lib/coach/report";
+import { longDate } from "@/lib/time";
+
+/**
+ * One week's reading.
+ *
+ * Priorities first, because they are the part you act on all week; the
+ * assessment behind them is what you check them against on Sunday. The
+ * ticket lists the review before the focus, and reading order on a page you
+ * open on a Wednesday is not the order of a document.
+ *
+ * A verdict is shown with what it rests on. "Insufficient data" is a verdict
+ * and is drawn like one, not as a gap — a muscle group with no comparable
+ * observation is a fact about the week's record, not about the muscle.
+ */
+
+const VERDICT_TONE: Record<Verdict, string> = {
+  improved: "var(--stood)",
+  maintained: "var(--text-dim)",
+  declined: "var(--missed)",
+  insufficient: "var(--text-faint)",
+};
+
+export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
+  const priorities = report.next_week_priorities ?? [];
+  const assessments = report.performance_assessment ?? [];
+  const prior = report.previous_plan_evaluation ?? [];
+  const workstreams = assessments.filter((a) => a.scope === "workstream");
+  const groups = assessments.filter((a) => a.scope === "muscle_group");
+
+  return (
+    <div className="space-y-3.5">
+      {/* ---- what to do about it ----------------------------------------- */}
+      {priorities.length > 0 ? (
+        <Card style={{ background: "var(--note-bg)", borderColor: "var(--note-border)" }}>
+          <SectionTitle aside={`week of ${longDate(report.week_start)}`}>
+            Next week&rsquo;s focus
+          </SectionTitle>
+          <ol className="space-y-3">
+            {[...priorities]
+              .sort((a, b) => a.rank - b.rank)
+              .map((p) => (
+                <li key={p.rank} className="border-t border-border pt-2.5 first:border-t-0 first:pt-0">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wide"
+                      style={{ color: wsColour(p.workstream) }}
+                    >
+                      {p.rank}. {p.target}
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wide text-text-faint">
+                      {p.workstream} · {p.level} priority
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm leading-snug">{p.recommendation}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-text-dim">
+                    {p.observation}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-text-faint">
+                    Measured by: {p.measurement}
+                  </p>
+                  {p.limit ? (
+                    <p className="mt-0.5 text-[11px] leading-snug" style={{ color: "var(--missed)" }}>
+                      Bounded by: {p.limit}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+          </ol>
+          <p className="mt-3 text-[10px] leading-snug text-text-faint">
+            Adaptable priorities, not prescriptions. A week that departs from them is a question
+            worth asking, never a failing.
+          </p>
+        </Card>
+      ) : null}
+
+      {/* ---- how the week went -------------------------------------------- */}
+      {workstreams.length > 0 ? (
+        <Card>
+          <SectionTitle>Workstreams</SectionTitle>
+          <ul className="space-y-2.5">
+            {workstreams.map((a) => (
+              <Assessed key={a.area} {...a} />
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
+      {groups.length > 0 ? (
+        <Card>
+          <SectionTitle aside="each read on its own">Muscle groups</SectionTitle>
+          <ul className="space-y-2.5">
+            {groups.map((a) => (
+              <Assessed key={a.area} {...a} />
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
+      {/* ---- what was asked for last week, and what happened --------------- */}
+      {prior.length > 0 ? (
+        <Card>
+          <SectionTitle aside="last week&rsquo;s priorities">Asked for, and done</SectionTitle>
+          <ul className="space-y-2.5">
+            {prior.map((p, index) => (
+              <li key={index} className="border-t border-border pt-2.5 first:border-t-0 first:pt-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-sm font-semibold">{p.statement}</span>
+                  <span
+                    className="shrink-0 text-[11px] font-bold uppercase tracking-wide"
+                    style={{
+                      color:
+                        p.adherence === "achieved"
+                          ? "var(--stood)"
+                          : p.adherence === "not_achieved"
+                            ? "var(--missed)"
+                            : "var(--text-dim)",
+                    }}
+                  >
+                    {ADHERENCE_LABELS[p.adherence]}
+                  </span>
+                </div>
+                {/* Whether the advice was taken and whether it helped are two
+                    questions. The second is the one usually skipped. */}
+                {p.outcome ? (
+                  <p className="mt-1 text-[11px] leading-snug text-text-dim">{p.outcome}</p>
+                ) : null}
+                {p.note ? (
+                  <p className="mt-0.5 text-[11px] leading-snug text-text-faint">{p.note}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
+      {/* ---- the reading in full ------------------------------------------- */}
+      <Card>
+        <SectionTitle
+          aside={`v${report.report_version} · ${report.analysis_version}`}
+        >
+          The week in full
+        </SectionTitle>
+        <Prose text={report.report_markdown} />
+      </Card>
+
+      {report.warnings.length > 0 ? (
+        <Card>
+          <SectionTitle tone="var(--missed)">What this could not establish</SectionTitle>
+          <ul className="space-y-1 text-[12px] leading-snug text-text-dim">
+            {report.warnings.map((w, index) => (
+              <li key={index}>· {w}</li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The report's own prose.
+ *
+ * Headings are drawn as headings rather than left as hashes. This is not a
+ * markdown renderer and does not pretend to be one — the report's structure
+ * is in the sections above it, and this is the paragraph underneath.
+ */
+function Prose({ text }: { text: string }) {
+  return (
+    <div className="space-y-2 text-sm leading-relaxed">
+      {text.split(/\n{2,}/).map((block, index) => {
+        const heading = block.match(/^(#{1,6})\s+([^]*)$/);
+        if (heading) {
+          return (
+            <p
+              key={index}
+              className="font-bold"
+              style={{ fontSize: heading[1].length <= 2 ? "15px" : "13px" }}
+            >
+              {heading[2].trim()}
+            </p>
+          );
+        }
+        return (
+          <p key={index} className="whitespace-pre-wrap">
+            {block}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function Assessed({
+  area,
+  verdict,
+  statement,
+  evidence,
+}: {
+  area: string;
+  verdict: Verdict;
+  statement: string;
+  evidence: string[];
+}) {
+  return (
+    <li className="border-t border-border pt-2.5 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-sm font-semibold capitalize">{area.replace(/_/g, " ")}</span>
+        <span
+          className="shrink-0 text-[11px] font-bold uppercase tracking-wide"
+          style={{ color: VERDICT_TONE[verdict] }}
+        >
+          {VERDICT_LABELS[verdict]}
+        </span>
+      </div>
+      <p className="mt-1 text-[12px] leading-snug text-text-dim">{statement}</p>
+      {evidence.length > 0 ? (
+        <ul className="tnum mt-1 space-y-0.5 text-[11px] leading-snug text-text-faint">
+          {evidence.map((e, index) => (
+            <li key={index}>· {e}</li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}

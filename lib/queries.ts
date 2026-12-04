@@ -1,4 +1,5 @@
 import { safeRead } from "./supabase";
+import type { CoachWeeklyReport } from "./coach/report";
 import { londonToday } from "./time";
 import type { ThirdParty } from "./coach/verify";
 import type {
@@ -1855,4 +1856,64 @@ export async function getCatalogues(): Promise<Catalogues> {
     usageError: usageRows.error,
     error: exercises.error ?? skillVariations.error ?? snatchVariations.error,
   };
+}
+
+/* ===========================================================================
+ * The weekly coaching reports.
+ *
+ * Assessments, never observations. These rows hold a reading of a week; the
+ * week itself is in the training tables and is not touched by anything here.
+ * ======================================================================== */
+
+const REPORT_COLUMNS =
+  "id, week_start, week_end, generated_at, report_version, status, " +
+  "data_snapshot, performance_assessment, previous_plan_evaluation, " +
+  "next_week_priorities, report_markdown, warnings, analysis_version, " +
+  "verifier_status, unsourced_numbers";
+
+/** The current reading of each week, newest first. Drafts are not included. */
+export async function getPublishedReports(limit = 26): Promise<CoachWeeklyReport[]> {
+  const result = await safeRead<CoachWeeklyReport[]>((c) =>
+    c
+      .from("coach_weekly_reports")
+      .select<string, CoachWeeklyReport>(REPORT_COLUMNS)
+      .eq("status", "published")
+      .order("week_start", { ascending: false })
+      .limit(limit),
+  );
+  return result.data ?? [];
+}
+
+/**
+ * Every version for one week, newest first: the published one, and the
+ * readings it superseded. A recommendation acted on last Sunday was made by
+ * one of those, so they stay readable rather than being replaced.
+ */
+export async function getReportVersions(weekStart: string): Promise<CoachWeeklyReport[]> {
+  const result = await safeRead<CoachWeeklyReport[]>((c) =>
+    c
+      .from("coach_weekly_reports")
+      .select<string, CoachWeeklyReport>(REPORT_COLUMNS)
+      .eq("week_start", weekStart)
+      .order("report_version", { ascending: false }),
+  );
+  return result.data ?? [];
+}
+
+/**
+ * The reading a new report must evaluate: the published report for the week
+ * before this one. Null when there is none, which is not the same as one
+ * that recommended nothing.
+ */
+export async function getPreviousReport(weekStart: string): Promise<CoachWeeklyReport | null> {
+  const result = await safeRead<CoachWeeklyReport[]>((c) =>
+    c
+      .from("coach_weekly_reports")
+      .select<string, CoachWeeklyReport>(REPORT_COLUMNS)
+      .eq("status", "published")
+      .lt("week_start", weekStart)
+      .order("week_start", { ascending: false })
+      .limit(1),
+  );
+  return result.data?.[0] ?? null;
 }
