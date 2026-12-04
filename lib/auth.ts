@@ -93,6 +93,34 @@ export async function verifySessionToken(
 }
 
 /**
+ * The scheduled run's way in.
+ *
+ * It has no browser and therefore no cookie, so it presents a token instead
+ * — and only on the two paths that exist for it. Everything else stays
+ * cookie-only, so this widens the gate by exactly two routes rather than
+ * opening a second door onto the whole app.
+ *
+ * It fails closed like the rest: an unset token is not an empty token that
+ * anything matches, it is no machine path at all. A short one is refused
+ * outright, because a placeholder left in an environment variable is the
+ * likeliest way this ends up guessable.
+ */
+export const COACH_TOKEN_HEADER = "x-coach-token";
+
+const MACHINE_PATHS = ["/api/coach/week-facts", "/api/coach/weekly-report"];
+
+export function isMachinePath(pathname: string): boolean {
+  return MACHINE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
+export function verifyMachineToken(presented: string | null | undefined): boolean {
+  const expected = process.env.COACH_API_TOKEN;
+  if (!expected || expected.length < 32) return false;
+  if (!presented) return false;
+  return timingSafeEqual(presented, expected);
+}
+
+/**
  * The server-side configuration the gate needs. Missing either value means the
  * app cannot authenticate anyone, and it must refuse rather than fall open.
  */

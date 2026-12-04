@@ -30,7 +30,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const asked = new URL(request.url).searchParams.get("week");
   if (asked && !/^\d{4}-\d{2}-\d{2}$/.test(asked)) {
-    return NextResponse.json({ error: "week must be YYYY-MM-DD" }, { status: 422 });
+    return NextResponse.json({ ok: false, error: "week must be YYYY-MM-DD" }, { status: 422 });
   }
 
   // The week that has finished, unless one is named. On Sunday evening that
@@ -40,7 +40,10 @@ export async function GET(request: Request) {
   const weekEnd = addDaysIso(weekStart, 6);
 
   if (weekStart > today) {
-    return NextResponse.json({ error: "That week has not happened yet." }, { status: 422 });
+    return NextResponse.json(
+      { ok: false, error: "That week has not happened yet." },
+      { status: 422 },
+    );
   }
 
   let db;
@@ -48,7 +51,7 @@ export async function GET(request: Request) {
     db = adminClient();
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Database unavailable" },
+      { ok: false, error: error instanceof Error ? error.message : "Database unavailable" },
       { status: 503 },
     );
   }
@@ -61,7 +64,7 @@ export async function GET(request: Request) {
   ]);
 
   if (facts.error) {
-    return NextResponse.json({ error: facts.error }, { status: 500 });
+    return NextResponse.json({ ok: false, error: facts.error }, { status: 500 });
   }
 
   const redactionList = people.data && people.data.length > 0 ? people.data : [];
@@ -108,5 +111,5 @@ export async function GET(request: Request) {
     redactionList.length > 0 ? redactionList : undefined,
   );
 
-  return NextResponse.json({ ...value, redacted_names: count + brief.redactions });
+  return NextResponse.json({ ok: true, ...value, redacted_names: count + brief.redactions });
 }

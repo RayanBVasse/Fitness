@@ -8,6 +8,7 @@ import { redactDeep, verifyAnswer } from "@/lib/coach/verify";
 import {
   ADHERENCE_TO_FOLLOWED,
   ANALYSIS_VERSION,
+  RETRY_WINDOW_MINUTES,
   WeeklyReportSubmission,
   addDaysIso,
   mondayOf,
@@ -41,13 +42,13 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Malformed JSON" }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "Malformed JSON" }, { status: 400 });
   }
 
   const parsed = WeeklyReportSubmission.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid report", detail: parsed.error.issues },
+      { ok: false, error: "Invalid report", detail: parsed.error.issues },
       { status: 422 },
     );
   }
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
 
   if (weekStart !== input.week_start) {
     return NextResponse.json(
-      { error: `week_start must be a Monday; ${input.week_start} is not.` },
+      { ok: false, error: `week_start must be a Monday; ${input.week_start} is not.` },
       { status: 422 },
     );
   }
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
   // compare a part of it against whole ones.
   if (weekEnd >= today) {
     return NextResponse.json(
-      { error: `The week ending ${weekEnd} is not finished yet.` },
+      { ok: false, error: `The week ending ${weekEnd} is not finished yet.` },
       { status: 422 },
     );
   }
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
     db = adminClient();
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Database unavailable" },
+      { ok: false, error: error instanceof Error ? error.message : "Database unavailable" },
       { status: 503 },
     );
   }
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
     db.from("third_parties").select("alias, role").eq("is_active", true),
   ]);
   if (facts.error) {
-    return NextResponse.json({ error: facts.error }, { status: 500 });
+    return NextResponse.json({ ok: false, error: facts.error }, { status: 500 });
   }
 
   const redactionList = people.data && people.data.length > 0 ? people.data : [];
@@ -138,30 +139,66 @@ export async function POST(request: Request) {
   /* ---- a new version, beside the ones before it -------------------------- */
   const { data: existing, error: readError } = await db
     .from("coach_weekly_reports")
-    .select("id, report_version, status")
+    .select("id, report_version, status, report_markdown, generated_at")
     .eq("week_start", weekStart)
     .order("report_version", { ascending: false });
   if (readError) {
-    return NextResponse.json({ error: readError.message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: readError.message }, { status: 500 });
+  }
+
+  const live = (existing ?? []).find((row) => row.status === "published") ?? null;
+
+  /* ---- a retry is not a second reading ---------------------------------- */
+  //
+  // A scheduled job that times out after writing, and runs again, must not
+  // leave two readings of one week. Identical prose is the retry saying the
+  // same thing twice: nothing is written and the row already there is
+  // returned, so the caller sees success rather than a conflict it would
+  // retry again.
+  if (live && live.report_markdown.trim() === input.report_markdown.trim()) {
+    return NextResponse.json({
+      ok: true,
+      duplicate: true,
+      published: true,
+      report: {
+        id: live.id,
+        week_start: weekStart,
+        report_version: live.report_version,
+        status: live.status,
+      },
+      message: "This reading is already published. Nothing was written.",
+    });
+  }
+
+  // Different prose, moments after the last publish, is more likely a retry
+  // that regenerated than a considered second reading. Regeneration after
+  // late data entry is allowed and keeps its history — it just has to say so.
+  if (live && !input.force) {
+    const age = (Date.now() - Date.parse(live.generated_at)) / 60000;
+    if (age < RETRY_WINDOW_MINUTES) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `A different reading of this week was published ${Math.round(age)} minute${
+            Math.round(age) === 1 ? "" : "s"
+          } ago. Send force: true to supersede it; the earlier one is kept either way.`,
+        },
+        { status: 409 },
+      );
+    }
   }
 
   const version = (existing?.[0]?.report_version ?? 0) + 1;
 
   // The published one steps aside first, so the index enforcing one per week
   // is never asked to hold two at once.
-  if (status === "published") {
-    const live = (existing ?? []).filter((row) => row.status === "published");
-    if (live.length > 0) {
-      const { error } = await db
-        .from("coach_weekly_reports")
-        .update({ status: "superseded" })
-        .in(
-          "id",
-          live.map((row) => row.id),
-        );
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
+  if (status === "published" && live) {
+    const { error } = await db
+      .from("coach_weekly_reports")
+      .update({ status: "superseded" })
+      .eq("id", live.id);
+    if (error) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
   }
 
@@ -189,7 +226,7 @@ export async function POST(request: Request) {
         .eq("id", item.experiment_id);
       if (error) {
         return NextResponse.json(
-          { error: `Could not record follow-through: ${error.message}` },
+          { ok: false, error: `Could not record follow-through: ${error.message}` },
           { status: 500 },
         );
       }
@@ -222,7 +259,7 @@ export async function POST(request: Request) {
           .single();
         if (error) {
           return NextResponse.json(
-            { error: `Could not record priority ${p.rank}: ${error.message}` },
+            { ok: false, error: `Could not record priority ${p.rank}: ${error.message}` },
             { status: 500 },
           );
         }
@@ -252,10 +289,15 @@ export async function POST(request: Request) {
     .select("id, week_start, report_version, status")
     .single();
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
 
   return NextResponse.json({
+    // Said outright, so a scheduled run never has to infer how it went.
+    // A verified report that could not be published is not a failure of the
+    // run; a report whose figures trace to nothing is not a success of it.
+    ok: check.ok,
+    duplicate: false,
     report: data,
     verifier: { status: verifierStatus, unsourced: check.unsourced },
     published: status === "published",

@@ -174,6 +174,16 @@ ever consulted.
 | `AUTH_SECRET` | server only | Signs the session cookie; changing it signs out every device |
 | `FITNESS_WRITE_PASSCODE` | server only | The passcode that unlocks the app |
 | `ANTHROPIC_API_KEY` | server only | The Coach. Without it the Coach returns 503; the rest of the app is unaffected |
+| `COACH_API_TOKEN` | server only | The scheduled weekly report's way in. Unset means there is no machine path at all; under 32 characters is refused outright |
+
+The weekly report is written outside the app and posted back to it, so it has
+no session cookie. It presents `COACH_API_TOKEN` in an `x-coach-token` header
+instead, and that token reaches exactly two routes — `/api/coach/week-facts`
+and `/api/coach/weekly-report`. It does not open the Coach's chat, the write
+path, or any page: the cookie gate still refuses everything else. Prose
+written elsewhere is not trusted for being well formed either, and
+`/api/coach/weekly-report` recomputes the week and checks every figure in a
+submission before anything is published.
 
 Login is rate-limited to 8 attempts per 10 minutes per IP, compared in constant
 time, and the failure message does not distinguish causes. Signing out performs

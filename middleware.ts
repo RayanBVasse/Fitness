@@ -1,5 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE, authConfig, verifySessionToken } from "@/lib/auth";
+import {
+  COACH_TOKEN_HEADER,
+  SESSION_COOKIE,
+  authConfig,
+  isMachinePath,
+  verifyMachineToken,
+  verifySessionToken,
+} from "@/lib/auth";
 
 /**
  * Every route is private. The gate sits here rather than in each page so a new
@@ -20,6 +27,16 @@ export async function middleware(request: NextRequest) {
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (await verifySessionToken(token, secret)) return NextResponse.next();
+
+  // The scheduled run, which has no cookie. Two paths, one token, and no
+  // effect on anything else: the gate still refuses every other request
+  // that cannot show a session.
+  if (
+    isMachinePath(request.nextUrl.pathname) &&
+    verifyMachineToken(request.headers.get(COACH_TOKEN_HEADER))
+  ) {
+    return NextResponse.next();
+  }
 
   // An API call gets a status it can act on; a page gets the login screen.
   if (request.nextUrl.pathname.startsWith("/api/")) {

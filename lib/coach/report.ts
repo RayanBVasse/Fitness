@@ -117,7 +117,16 @@ export const WeeklyReportSubmission = z.object({
    * as a draft whatever this says — the database refuses the other case.
    */
   publish: z.boolean().default(true),
+  /**
+   * Supersede a reading published moments ago. Without it a second run
+   * arriving on the heels of the first is treated as the retry it almost
+   * certainly is, rather than as a second opinion.
+   */
+  force: z.boolean().default(false),
 });
+
+/** A retry landing later than this is a regeneration, not a duplicate. */
+export const RETRY_WINDOW_MINUTES = 10;
 
 export type WeeklyReportSubmission = z.infer<typeof WeeklyReportSubmission>;
 export type Assessment = z.infer<typeof assessment>;
