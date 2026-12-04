@@ -117,10 +117,36 @@ export interface SkillAnalysis {
   reason: string | null;
 }
 
+/**
+ * How comparable the week is, before anything is read from it.
+ *
+ * A load with no machine against it cannot be matched, a set with no load is
+ * a set and nothing more, and a week whose sets are mostly either is a week
+ * the engine can count but not compare. Stated up front so a report thin on
+ * findings is read as a thin record rather than as a quiet week.
+ */
+export interface Coverage {
+  days_with_records: number;
+  /** Reconstructed rows in the week, excluded from every figure above. */
+  imported_rows_excluded: number;
+  hypertrophy: {
+    working_sets: number;
+    sets_without_machine: number;
+    sets_without_load: number;
+    /** Setups with a comparable earlier observation. The matchable ones. */
+    matched_setups: number;
+    /** Setups worked this week at all, matched or not. */
+    setups: number;
+  };
+  snatch_blocks: number;
+  skill_variations: number;
+}
+
 export interface WeekAnalysis {
   week_start: string;
   week_end: string;
   thresholds: Thresholds;
+  coverage: Coverage;
   snatch: {
     by_load: LoadAnalysis[];
     attempts: number;
@@ -180,10 +206,27 @@ export function analyseWeek(
     thresholds,
   );
 
+  const weekSets = working(thisWeek.hypertrophySets).filter(
+    (s) => s.date >= weekStart && s.date <= weekEnd,
+  );
+
   return {
     week_start: weekStart,
     week_end: weekEnd,
     thresholds,
+    coverage: {
+      days_with_records: thisWeek.daysWithRecords,
+      imported_rows_excluded: thisWeek.importedRows,
+      hypertrophy: {
+        working_sets: weekSets.reduce((t, s) => t + s.sets_count, 0),
+        sets_without_machine: weekSets.filter((s) => s.machine === null).length,
+        sets_without_load: weekSets.filter((s) => s.load_kg === null).length,
+        matched_setups: groups.reduce((t, g) => t + g.matched.length, 0),
+        setups: new Set(weekSets.map(setupKey)).size,
+      },
+      snatch_blocks: thisWeek.snatchBlocks.length,
+      skill_variations: thisWeek.calisthenics.length,
+    },
     snatch: analyseSnatch(thisWeek, previousWeek, baseline),
     calisthenics: analyseSkills(thisWeek.calisthenics, previousWeek.calisthenics),
     muscle_groups: groups,

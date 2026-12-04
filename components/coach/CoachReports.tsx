@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { Card, Empty, SectionTitle } from "@/components/ui";
 import { WeeklyReport } from "@/components/coach/WeeklyReport";
+import { WeekPreview } from "@/components/coach/WeekPreview";
+import type { WeekAnalysis } from "@/lib/coach/weekAnalysis";
 import type { CoachWeeklyReport } from "@/lib/coach/report";
 import { longDate } from "@/lib/time";
 
@@ -91,10 +93,18 @@ export function CoachReports({
 function Workbench({ lastFinishedWeek }: { lastFinishedWeek: string }) {
   const [week, setWeek] = useState(lastFinishedWeek);
   const [payload, setPayload] = useState("");
+  const [preview, setPreview] = useState<WeekAnalysis | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
 
+  /**
+   * The week, read and shown.
+   *
+   * Shown as well as copied, because a week that is thin on comparable
+   * observations produces a thin report, and that is worth seeing before the
+   * report is written rather than inferred from it afterwards.
+   */
   function fetchFacts() {
     setError(null);
     setMessage(null);
@@ -105,6 +115,7 @@ function Workbench({ lastFinishedWeek }: { lastFinishedWeek: string }) {
         });
         const body = await response.json();
         if (!response.ok) throw new Error(body?.error ?? `Failed (${response.status})`);
+        setPreview((body.analysis as WeekAnalysis | null) ?? null);
         await navigator.clipboard.writeText(JSON.stringify(body, null, 2));
         setMessage(
           `The week of ${longDate(body.week_start)} is on your clipboard` +
@@ -208,6 +219,8 @@ function Workbench({ lastFinishedWeek }: { lastFinishedWeek: string }) {
           {error}
         </p>
       ) : null}
+
+      {preview ? <WeekPreview analysis={preview} /> : null}
     </div>
   );
 }
