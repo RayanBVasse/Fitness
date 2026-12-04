@@ -33,6 +33,17 @@
 -- `analysis_version` records which engine produced the assessment, so a change
 -- in how a figure is derived is visible in the archive rather than silently
 -- rewriting what older reports appear to have claimed.
+--
+-- A NOTE ON THE CONSTRAINT THAT MATTERS
+--
+-- It was first written as `status <> 'published' or verifier_status = 'passed'`
+-- and did not hold. A report with no verifier_status at all gives false OR
+-- NULL, which is NULL, and a CHECK that evaluates to NULL passes: unverified
+-- reports would have published freely, and the rule this table exists to
+-- enforce would have been decoration. Probe 2 below caught it on the first
+-- run. `is not distinct from` is NULL-safe, returning false where `=` returns
+-- unknown, so the absence of a verdict now reads as what it is rather than as
+-- permission.
 -- ============================================================================
 
 do $$ begin
@@ -96,9 +107,23 @@ create table if not exists fitness.coach_weekly_reports (
   -- The rule that matters. A report nobody could check does not become the
   -- week's reading by being the only one there.
   constraint coach_weekly_reports_published_was_verified
-    check (status <> 'published' or verifier_status = 'passed'),
+    check (status <> 'published' or verifier_status is not distinct from 'passed'),
   unique (week_start, report_version)
 );
+
+-- The first run of this migration created the table with the broken form of
+-- that constraint before failing at its own probe. `create table if not
+-- exists` would leave such a table standing with the hole in it, so the
+-- constraint is replaced rather than assumed — on a table created a moment
+-- ago by the statement above, this is a no-op.
+delete from fitness.coach_weekly_reports where analysis_version = 'probe';
+
+alter table fitness.coach_weekly_reports
+  drop constraint if exists coach_weekly_reports_published_was_verified;
+
+alter table fitness.coach_weekly_reports
+  add constraint coach_weekly_reports_published_was_verified
+  check (status <> 'published' or verifier_status is not distinct from 'passed');
 
 -- One current reading per week; every earlier one stays readable.
 create unique index if not exists coach_weekly_reports_one_published
