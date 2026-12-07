@@ -26,9 +26,14 @@
 --
 -- A NOTE ON RUNNING THIS
 --
--- `alter type ... add value` commits the new label but cannot use it in the
--- same transaction. Nothing below inserts an observation for that reason —
--- the probes read the catalogue instead.
+-- `alter type ... add value` commits the new label but nothing may use it
+-- until that commit lands. The first draft of this file read that as "do not
+-- insert one" and added a check constraint mentioning 'observation' in the
+-- same breath — which is also a use, and Postgres refused the lot with
+-- 55P04.
+--
+-- So the constraint lives in 0032, which runs after this has committed.
+-- Nothing here mentions the new label; the probes read the catalogue.
 -- ============================================================================
 
 alter type fitness.experiment_kind add value if not exists 'observation';
@@ -48,16 +53,6 @@ comment on column fitness.experiments.evidence_strength is
 comment on column fitness.experiments.last_reviewed_on is
   'When this was last looked at. An observation nobody has revisited in three '
   'months is not the same as one confirmed on Sunday.';
-
--- An observation is noticed, not complied with and not concluded. The
--- existing constraint already confines `followed` to recommendations; this
--- keeps a verdict off the things nobody has judged yet.
-do $$ begin
-  alter table fitness.experiments
-    add constraint experiments_observations_are_not_verdicts check (
-      kind <> 'observation' or outcome is null
-    );
-exception when duplicate_object then null; end $$;
 
 -- ---------------------------------------------------------------------------
 -- Verify.
