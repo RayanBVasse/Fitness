@@ -57,9 +57,15 @@ determined for you where the record forces it — keep it. For the rest, judge
 from the matched comparisons, not from set counts: more sets is more volume,
 not more strength.
 
-Evaluate every priority in previous_report.priorities. Say both whether it was
-done and whether the intended outcome occurred — they are different questions
-and the second is the one usually skipped.
+Evaluate every priority in previous_report.priorities, on two separate
+fields. adherence is whether it was done. performance is whether it helped,
+and it may be "insufficient" — doing something once often shows nothing either
+way, and saying so is better than promoting an exposure into an improvement.
+A target deferred for recovery is not a failure.
+
+Where a priority is countable, give it a goal as well as the prose. The app
+shows progress towards it during the week. Do not invent a number for a
+priority that is a judgement; most are.
 
 Then give at most three priorities for next week, ranked, each with what you
 observed, what you suggest, and what would show next week whether it happened
@@ -115,13 +121,19 @@ POST https://<APP>/api/coach/weekly-report
     { "experiment_id": "<id from previous_report.priorities>",
       "statement": "what was asked for",
       "adherence": "achieved|partly|deferred|not_achieved|unverified",
-      "outcome": "whether the intended result occurred, or null" }
+      "adherence_note": "why, in a sentence",
+      "performance": "improved|maintained|declined|insufficient",
+      "performance_note": "whether it helped, or null if doing it showed nothing",
+      "evidence": ["the figures either reading rests on"] }
   ],
   "next_week_priorities": [
     { "rank": 1, "workstream": "hypertrophy", "target": "Triceps",
       "observation": "what the data shows",
       "recommendation": "what to do about it",
       "measurement": "what would show whether it happened and whether it helped",
+      "goal": { "metric": "working_sets|exposures|snatch_attempts",
+                "area": "<muscle group slug, or omit for snatch>",
+                "value": 3 },
       "limit": "a recovery or injury bound, or null",
       "level": "high|medium|low" }
   ],

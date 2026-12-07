@@ -74,17 +74,44 @@ const assessment = z.object({
   evidence: z.array(z.string().trim().min(1).max(300)).max(12).default([]),
 });
 
+/**
+ * Two questions, kept apart.
+ *
+ * Whether the advice was taken and whether it worked are independent, and
+ * collapsing them is how an exposure target met becomes "improved" without
+ * anything having improved. A week can follow a recommendation exactly and
+ * perform worse; it can defer one for recovery and perform better.
+ */
 const priorPlanItem = z.object({
   /** The register row this was, where there is one. */
   experiment_id: z.string().uuid().nullish(),
   statement: z.string().trim().min(1).max(600),
+  /** Was it done? */
   adherence: z.enum(ADHERENCE),
-  /**
-   * Whether the intended performance outcome occurred — a separate question
-   * from whether the advice was taken, and the one usually skipped.
-   */
-  outcome: z.string().trim().max(600).nullish(),
-  note: z.string().trim().max(600).nullish(),
+  adherence_note: z.string().trim().max(600).nullish(),
+  /** Did it help? Insufficient where doing it showed nothing either way. */
+  performance: z.enum(VERDICTS).nullish(),
+  performance_note: z.string().trim().max(600).nullish(),
+  /** The figures either reading rests on. */
+  evidence: z.array(z.string().trim().min(1).max(300)).max(8).default([]),
+});
+
+/**
+ * What would count, in a form the app can check.
+ *
+ * Optional: most priorities are a judgement and stating a number for them
+ * would be false precision. Where one is countable — an exposure, a set
+ * count — the app shows progress towards it during the week rather than
+ * waiting for Sunday to ask whether it happened.
+ *
+ * Reaching the number is not the same as the training being good, and the
+ * screen says so beside it.
+ */
+const goal = z.object({
+  metric: z.enum(["working_sets", "exposures", "snatch_attempts"]),
+  /** A muscle group slug for the first two; ignored for snatch attempts. */
+  area: z.string().trim().max(60).nullish(),
+  value: z.number().int().min(1).max(200),
 });
 
 const priority = z.object({
@@ -98,6 +125,8 @@ const priority = z.object({
   recommendation: z.string().trim().min(1).max(600),
   /** What would show next week whether it happened, and whether it helped. */
   measurement: z.string().trim().min(1).max(600),
+  /** Countable, where it is. Shown as progress during the week. */
+  goal: goal.nullish(),
   /** A recovery or injury limit that bounds it, where one is recorded. */
   limit: z.string().trim().max(400).nullish(),
   level: z.enum(["high", "medium", "low"]).default("medium"),
@@ -147,6 +176,7 @@ export type WeekVerdict = { standout?: Headline | null; warning?: Headline | nul
 export type Assessment = z.infer<typeof assessment>;
 export type PriorPlanItem = z.infer<typeof priorPlanItem>;
 export type Priority = z.infer<typeof priority>;
+export type PriorityGoal = z.infer<typeof goal>;
 
 export type ReportStatus = "draft" | "published" | "superseded";
 

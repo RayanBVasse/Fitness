@@ -6,6 +6,7 @@ import { WeeklyReport } from "@/components/coach/WeeklyReport";
 import { WeekPreview } from "@/components/coach/WeekPreview";
 import type { WeekAnalysis } from "@/lib/coach/weekAnalysis";
 import type { CoachWeeklyReport } from "@/lib/coach/report";
+import type { GoalProgress } from "@/lib/coach/weekAnalysis";
 import { longDate } from "@/lib/time";
 
 /**
@@ -37,12 +38,15 @@ export function CoachReports({
   reports,
   lastFinishedWeek,
   ask,
+  progress,
 }: {
   reports: CoachWeeklyReport[];
   /** The Monday of the most recent week that has finished. */
   lastFinishedWeek: string;
   /** The conversational coach, unchanged, rendered into its own tab. */
   ask: React.ReactNode;
+  /** This week against the latest report's countable goals, by rank. */
+  progress: Record<number, GoalProgress>;
 }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [week, setWeek] = useState<string | null>(reports[0]?.week_start ?? null);
@@ -84,7 +88,7 @@ export function CoachReports({
 
       {tab === "overview" ? (
         latest ? (
-          <WeeklyReport report={latest} />
+          <WeeklyReport report={latest} progress={progress} />
         ) : (
           <Card>
             <SectionTitle>Weekly review</SectionTitle>

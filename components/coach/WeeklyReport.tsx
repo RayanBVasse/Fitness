@@ -9,6 +9,7 @@ import {
   type Headline,
   type Verdict,
 } from "@/lib/coach/report";
+import type { GoalProgress } from "@/lib/coach/weekAnalysis";
 import { longDate } from "@/lib/time";
 
 /**
@@ -31,7 +32,14 @@ const VERDICT_TONE: Record<Verdict, string> = {
   insufficient: "var(--text-faint)",
 };
 
-export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
+export function WeeklyReport({
+  report,
+  progress = {},
+}: {
+  report: CoachWeeklyReport;
+  /** Only given for the current report: progress through the live week. */
+  progress?: Record<number, GoalProgress>;
+}) {
   const priorities = report.next_week_priorities ?? [];
   const assessments = report.performance_assessment ?? [];
   const prior = report.previous_plan_evaluation ?? [];
@@ -74,6 +82,7 @@ export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
                       Bounded by: {p.limit}
                     </p>
                   ) : null}
+                  <Towards progress={progress[p.rank]} />
                 </li>
               ))}
           </ol>
@@ -150,13 +159,41 @@ export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
                     {ADHERENCE_LABELS[p.adherence]}
                   </span>
                 </div>
-                {/* Whether the advice was taken and whether it helped are two
-                    questions. The second is the one usually skipped. */}
-                {p.outcome ? (
-                  <p className="mt-1 text-[11px] leading-snug text-text-dim">{p.outcome}</p>
+                {p.adherence_note ? (
+                  <p className="mt-1 text-[11px] leading-snug text-text-faint">
+                    {p.adherence_note}
+                  </p>
                 ) : null}
-                {p.note ? (
-                  <p className="mt-0.5 text-[11px] leading-snug text-text-faint">{p.note}</p>
+
+                {/* The second question, and the one usually skipped: doing
+                    what was asked and it having helped are independent, and
+                    an exposure met is not a performance improved. */}
+                <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-1.5">
+                  <span className="text-[11px] uppercase tracking-wide text-text-faint">
+                    Performance
+                  </span>
+                  <span
+                    className="text-[11px] font-bold uppercase tracking-wide"
+                    style={{
+                      color: p.performance
+                        ? VERDICT_TONE[p.performance]
+                        : "var(--text-faint)",
+                    }}
+                  >
+                    {p.performance ? VERDICT_LABELS[p.performance] : "Not assessed"}
+                  </span>
+                </div>
+                {p.performance_note ? (
+                  <p className="mt-0.5 text-[11px] leading-snug text-text-dim">
+                    {p.performance_note}
+                  </p>
+                ) : null}
+                {p.evidence.length > 0 ? (
+                  <ul className="tnum mt-1 space-y-0.5 text-[11px] leading-snug text-text-faint">
+                    {p.evidence.map((e, i) => (
+                      <li key={i}>· {e}</li>
+                    ))}
+                  </ul>
                 ) : null}
               </li>
             ))}
@@ -184,6 +221,60 @@ export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
           </ul>
         </Card>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * How far through a countable goal this week is.
+ *
+ * A bar and a count, and a line saying what the count is not: three sets
+ * done is three sets done, and whether they were worth doing is a different
+ * question that no number here answers.
+ */
+function Towards({ progress }: { progress?: GoalProgress }) {
+  if (!progress) return null;
+
+  if (!progress.measurable) {
+    return (
+      <p className="mt-1 text-[11px] leading-snug text-text-faint">
+        This week&rsquo;s progress cannot be counted: nothing in the record matches{" "}
+        {progress.area ?? "the named area"}.
+      </p>
+    );
+  }
+
+  const share = Math.min(progress.done / progress.of, 1);
+  const unit =
+    progress.metric === "exposures"
+      ? progress.done === 1
+        ? "exposure"
+        : "exposures"
+      : progress.metric === "snatch_attempts"
+        ? "attempts"
+        : "sets";
+
+  return (
+    <div className="mt-1.5">
+      <div
+        className="h-1.5 w-full overflow-hidden rounded-full"
+        style={{ background: "rgb(60 45 0 / .12)" }}
+      >
+        <div
+          className="h-1.5 rounded-full"
+          style={{
+            width: `${Math.max(share * 100, progress.done > 0 ? 4 : 0)}%`,
+            background: share >= 1 ? "var(--stood)" : "var(--accent)",
+          }}
+        />
+      </div>
+      <p className="tnum mt-0.5 text-[11px] text-text-dim">
+        {progress.done} of {progress.of} {unit} so far this week
+        <span className="text-text-faint">
+          {" "}
+          · counted, not judged
+        </span>
+      </p>
     </div>
   );
 }

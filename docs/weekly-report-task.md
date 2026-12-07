@@ -72,9 +72,13 @@ content-type: application/json
     {
       "experiment_id": "…",               // from previous_report.priorities
       "statement": "Restore one triceps exposure.",
+      // Was it done? And, separately, did it help? An exposure met is not a
+      // performance improved, and a week can defer for recovery and improve.
       "adherence": "not_achieved",        // achieved | partly | deferred | not_achieved | unverified
-      "outcome": "No triceps sets were recorded.",
-      "note": null
+      "adherence_note": "No triceps sets were recorded.",
+      "performance": "insufficient",      // improved | maintained | declined | insufficient
+      "performance_note": null,
+      "evidence": []
     }
   ],
   "next_week_priorities": [               // at most three
@@ -85,6 +89,10 @@ content-type: application/json
       "observation": "Absent for two weeks, against 6 a week before that.",
       "recommendation": "Restore one modest exposure, if recovery permits.",
       "measurement": "Working sets, reps and matched-load performance.",
+      // Optional, and only where the thing is countable. The app shows
+      // progress towards it during the week. Reaching the number is not the
+      // same as the training being good, and the screen says so.
+      "goal": { "metric": "working_sets", "area": "triceps", "value": 3 },
       "limit": null,                      // a recovery or injury bound, where one is recorded
       "level": "high"                     // high | medium | low
     }
@@ -103,6 +111,9 @@ content-type: application/json
 - Each priority becomes a `recommendation` in the register, live from the
   Monday after the week it was written about. The report keeps the ranking and
   the row ids.
+- `goal.metric` is `working_sets`, `exposures` or `snatch_attempts`; `area` is
+  a muscle group slug for the first two. A goal naming something the catalogue
+  does not hold is shown as unmeasurable, never as zero.
 - Each `previous_plan_evaluation` entry updates that recommendation's
   follow-through. Five readings map onto the four the register holds:
   `achieved → followed`, `partly → partly`, `deferred → declined`,

@@ -3,6 +3,7 @@ import {
   MIN_ATTEMPTS_FOR_RATE,
   analyseWeek,
   detectNeglect,
+  measureGoal,
 } from "./weekAnalysis";
 import type { WeekFacts, WeekSet, WeekSkill, WeekSnatchBlock } from "../weekFacts";
 
@@ -298,6 +299,39 @@ console.log("weekAnalysis");
   check(
     "a stricter line lets it through",
     detectNeglect(groups, { ...DEFAULT_THRESHOLDS, neglect_shortfall: 0.25 }).length === 0,
+  );
+}
+
+// --- a goal measured against the week being lived --------------------------
+{
+  const a = run(
+    { hypertrophySets: [set({ exercise: "Cable pushdown", date: "2026-11-24", sets_count: 2 })] },
+    {},
+    {},
+  );
+
+  check(
+    "sets are counted towards a set goal",
+    measureGoal({ metric: "working_sets", area: "triceps", value: 3 }, a).done === 2,
+  );
+  check(
+    "a day is one exposure however many sets it held",
+    measureGoal({ metric: "exposures", area: "triceps", value: 1 }, a).done === 1,
+  );
+  check(
+    "the slug and the name both find the group",
+    measureGoal({ metric: "working_sets", area: "Triceps", value: 3 }, a).done === 2,
+  );
+
+  // A goal naming something this app does not have is not a goal of zero.
+  const unknown = measureGoal({ metric: "working_sets", area: "forearms", value: 3 }, a);
+  check("an area the catalogue lacks is not measurable", !unknown.measurable, unknown);
+  check("and is not reported as nothing done", unknown.done === 0 && !unknown.measurable);
+
+  const snatch = run({ snatchBlocks: [block({ attempts: 11 })] }, {}, {});
+  check(
+    "snatch attempts need no area",
+    measureGoal({ metric: "snatch_attempts", value: 10 }, snatch).done === 11,
   );
 }
 

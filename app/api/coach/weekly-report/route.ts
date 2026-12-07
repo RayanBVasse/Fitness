@@ -128,7 +128,9 @@ export async function POST(request: Request) {
     input.report_markdown,
     ...(input.performance_assessment ?? []).flatMap((a) => [a.statement, ...a.evidence]),
     ...(input.previous_plan_evaluation ?? []).map((p) =>
-      [p.statement, p.outcome, p.note].filter(Boolean).join(" "),
+      [p.statement, p.adherence_note, p.performance_note, ...p.evidence]
+        .filter(Boolean)
+        .join(" "),
     ),
     ...(input.next_week_priorities ?? []).map((p) =>
       [p.observation, p.recommendation, p.measurement, p.limit].filter(Boolean).join(" "),
@@ -226,7 +228,10 @@ export async function POST(request: Request) {
         .from("experiments")
         .update({
           followed: ADHERENCE_TO_FOLLOWED[item.adherence],
-          outcome_note: item.outcome ?? item.note ?? null,
+          // The register holds one note. Which it gets matters: whether the
+          // advice helped is the finding, and whether it was followed is
+          // already in `followed`.
+          outcome_note: item.performance_note ?? item.adherence_note ?? null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", item.experiment_id);

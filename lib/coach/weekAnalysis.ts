@@ -506,3 +506,50 @@ export function detectNeglect(
     (a, b) => (a.share_of_baseline ?? 0) - (b.share_of_baseline ?? 0),
   );
 }
+
+/* ---- a priority's goal, measured against the week in progress ----------- */
+
+/**
+ * Where a priority stated something countable, how much of it has happened.
+ *
+ * Read against the week being lived, not the week being reported, so the
+ * focus panel answers "am I doing it" on a Wednesday rather than "did I"
+ * on Sunday.
+ *
+ * Reaching the number is not the same as the training being good, and
+ * nothing here says it is: this counts exposures and sets, which is all it
+ * can see. The screen carries that caveat beside the figure.
+ */
+export interface GoalProgress {
+  metric: "working_sets" | "exposures" | "snatch_attempts";
+  area: string | null;
+  done: number;
+  of: number;
+  /** Null where the area names nothing in the catalogue. */
+  measurable: boolean;
+}
+
+export function measureGoal(
+  goal: { metric: GoalProgress["metric"]; area?: string | null; value: number },
+  analysis: WeekAnalysis,
+): GoalProgress {
+  const base = { metric: goal.metric, area: goal.area ?? null, of: goal.value };
+
+  if (goal.metric === "snatch_attempts") {
+    return { ...base, done: analysis.snatch.attempts, measurable: true };
+  }
+
+  const group = analysis.muscle_groups.find(
+    (g) => g.slug === goal.area || g.name.toLowerCase() === (goal.area ?? "").toLowerCase(),
+  );
+  // A goal naming a group this app does not have is not a goal of zero. It
+  // is a goal nothing can be counted against, and saying so beats a bar
+  // sitting at nought all week.
+  if (!group) return { ...base, done: 0, measurable: false };
+
+  return {
+    ...base,
+    done: goal.metric === "exposures" ? group.exposures : group.working_sets,
+    measurable: true,
+  };
+}

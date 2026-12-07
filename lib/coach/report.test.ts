@@ -150,6 +150,76 @@ const valid = {
   check("the week's own dates are not unsourced claims", dated.ok, dated.unsourced);
 }
 
+// --- doing it and it working are two questions -----------------------------
+{
+  const both = {
+    ...valid,
+    previous_plan_evaluation: [
+      {
+        statement: "Restore one triceps exposure.",
+        adherence: "achieved",
+        adherence_note: "One exposure recorded on Friday.",
+        performance: "maintained",
+        performance_note: "Reps held at the previous comparable load.",
+        evidence: ["3 sets at 54 kg x 4, as before"],
+      },
+    ],
+  };
+  const parsed = WeeklyReportSubmission.safeParse(both);
+  check("both dimensions parse", parsed.success, parsed.success ? "" : parsed.error.issues);
+
+  const adherenceOnly = {
+    ...valid,
+    previous_plan_evaluation: [{ statement: "x", adherence: "achieved" }],
+  };
+  check(
+    "an unassessed outcome is allowed, because doing it can show nothing",
+    WeeklyReportSubmission.safeParse(adherenceOnly).success,
+  );
+
+  const outcomeAsAdherence = {
+    ...valid,
+    previous_plan_evaluation: [{ statement: "x", adherence: "improved" }],
+  };
+  check(
+    "a performance word is not an adherence answer",
+    !WeeklyReportSubmission.safeParse(outcomeAsAdherence).success,
+  );
+}
+
+// --- a countable goal, where there is one ----------------------------------
+{
+  const withGoal = {
+    ...valid,
+    next_week_priorities: [
+      {
+        ...valid.next_week_priorities[0],
+        goal: { metric: "working_sets", area: "triceps", value: 3 },
+      },
+    ],
+  };
+  const parsed = WeeklyReportSubmission.safeParse(withGoal);
+  check("a goal parses", parsed.success, parsed.success ? "" : parsed.error.issues);
+  check(
+    "a goal is optional, because most priorities are a judgement",
+    WeeklyReportSubmission.safeParse(valid).success,
+  );
+
+  const madeUpMetric = {
+    ...valid,
+    next_week_priorities: [
+      {
+        ...valid.next_week_priorities[0],
+        goal: { metric: "vibes", area: "triceps", value: 3 },
+      },
+    ],
+  };
+  check(
+    "a metric this app cannot count is refused",
+    !WeeklyReportSubmission.safeParse(madeUpMetric).success,
+  );
+}
+
 // --- the week may be read on the day it ends -------------------------------
 //
 // The schedule runs at 19:00 on the Sunday the week closes. A rule that
