@@ -286,6 +286,7 @@ export async function POST(request: Request) {
       performance_assessment: input.performance_assessment ?? null,
       previous_plan_evaluation: input.previous_plan_evaluation ?? null,
       next_week_priorities: priorities,
+      verdict: input.verdict ?? null,
       report_markdown: input.report_markdown,
       warnings: readOnItsLastDay
         ? [

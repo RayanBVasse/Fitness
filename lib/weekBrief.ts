@@ -49,13 +49,27 @@ export function composeWeekBrief(
 
   // --- coverage ------------------------------------------------------------
   lines.push("## Coverage");
+  // Three kinds of day, because they are three different facts. A rest day
+  // was decided; an unclassified one was not, and calling it rest invents a
+  // decision nobody recorded.
+  const rest = facts.restDays.length;
+  const unclassified = facts.unclassifiedDays.length;
   lines.push(
-    facts.daysWithRecords === 0
+    facts.daysWithRecords === 0 && rest === 0
       ? "No day of this week holds a record of any kind."
-      : `${facts.daysWithRecords} of 7 days hold a record. The other ` +
-        `${7 - facts.daysWithRecords} are days nobody wrote anything about, which is not ` +
-        `the same as days without training.`,
+      : [
+          `${facts.daysWithRecords} of 7 days hold training or a check-in`,
+          rest > 0 ? `${rest} ${rest === 1 ? "is a" : "are"} recorded rest ${rest === 1 ? "day" : "days"}` : null,
+          unclassified > 0
+            ? `${unclassified} ${unclassified === 1 ? "is a day" : "are days"} nobody wrote anything about, which is not the same as ${unclassified === 1 ? "a day" : "days"} without training`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(", ") + ".",
   );
+  if (rest > 0) {
+    lines.push(`Rest recorded on ${facts.restDays.join(", ")}.`);
+  }
   if (facts.importedRows > 0) {
     lines.push(
       `${facts.importedRows} reconstructed row${facts.importedRows === 1 ? "" : "s"} in this ` +

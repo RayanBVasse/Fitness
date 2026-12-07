@@ -1868,7 +1868,7 @@ export async function getCatalogues(): Promise<Catalogues> {
 const REPORT_COLUMNS =
   "id, week_start, week_end, generated_at, report_version, status, " +
   "data_snapshot, performance_assessment, previous_plan_evaluation, " +
-  "next_week_priorities, report_markdown, warnings, analysis_version, " +
+  "next_week_priorities, verdict, report_markdown, warnings, analysis_version, " +
   "verifier_status, unsourced_numbers";
 
 /** The current reading of each week, newest first. Drafts are not included. */

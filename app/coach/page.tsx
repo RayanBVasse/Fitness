@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { CoachChat } from "@/components/coach/CoachChat";
 import { CoachReports } from "@/components/coach/CoachReports";
-import { Card, SectionTitle } from "@/components/ui";
 import { getPublishedReports } from "@/lib/queries";
 import { addDaysIso, mondayOf } from "@/lib/coach/report";
 import { londonToday } from "@/lib/time";
@@ -31,14 +30,13 @@ export default async function CoachPage() {
         </p>
       </header>
 
-      <CoachReports reports={reports} lastFinishedWeek={lastFinishedWeek} />
-
-      <Card>
-        <SectionTitle aside="not stored against a week">Ask your coach</SectionTitle>
-        {/* A fresh conversation per visit, as before; history lives in
-            coach_messages and a conversation picker is still to come. */}
-        <CoachChat conversationId={randomUUID()} />
-      </Card>
+      <CoachReports
+        reports={reports}
+        lastFinishedWeek={lastFinishedWeek}
+        // A fresh conversation per visit, as before; history lives in
+        // coach_messages and a conversation picker is still to come.
+        ask={<CoachChat conversationId={randomUUID()} />}
+      />
     </div>
   );
 }

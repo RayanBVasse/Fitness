@@ -80,6 +80,16 @@ export interface WeekFacts {
   experiments: Experiment[];
   /** Days in the week holding any record at all. */
   daysWithRecords: number;
+  /**
+   * The three kinds of day, which are three different facts.
+   *
+   * A rest day was stated. An unclassified day was not: nobody said it was
+   * anything, and reading it as rest invents a decision the athlete never
+   * recorded. A day holding training is a trained day whatever `days` says.
+   */
+  restDays: string[];
+  trainedDays: string[];
+  unclassifiedDays: string[];
   /** Rows in the week left out as reconstruction, so the omission is named. */
   importedRows: number;
   error: string | null;
@@ -98,8 +108,10 @@ export async function getRangeFacts(
   matchFrom: string,
 ): Promise<WeekFacts> {
 
-  const [blocks, sets, entries, metricRows, defs, noteRows, experiments, reference, attemptRows] =
-    await Promise.all([
+  const [
+    blocks, sets, entries, metricRows, defs, noteRows, experiments, reference,
+    dayRows, attemptRows,
+  ] = await Promise.all([
       safeRead<(WeekSnatchBlock & { provenance: Provenance })[]>((c) =>
         c
           .from("v_snatch_blocks")
@@ -171,6 +183,17 @@ export async function getRangeFacts(
       ),
       getExperiments(),
       getReferenceData(),
+      /**
+       * What the athlete said each day was.
+       *
+       * Without this a recorded rest day and a day nobody touched are the
+       * same absence, because a rest day holds no set, no lift and often no
+       * check-in. Reporting both as "not recorded" was how a week with two
+       * deliberate rest days came back as two unclassified ones.
+       */
+      safeRead<{ day: string; status: string }[]>((c) =>
+        c.from("days").select("day, status").gte("day", weekStart).lte("day", weekEnd),
+      ),
       safeRead<{ entry_id: string; succeeded: boolean | null; hold_seconds: number | null }[]>(
         (c) => c.from("calisthenics_attempts").select("entry_id, succeeded, hold_seconds"),
       ),
@@ -260,6 +283,23 @@ export async function getRangeFacts(
       };
     });
 
+  /**
+   * A day with training in it is a trained day, whatever the `days` row
+   * says — the record of what happened outranks the label on it. A rest day
+   * is one stated as rest and holding no training. Everything else in the
+   * week was never classified, and saying so is the point.
+   */
+  const stated = new Map((dayRows.data ?? []).map((row) => [row.day, row.status]));
+  const rest: string[] = [];
+  const unclassified: string[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    const date = new Date(Date.parse(weekStart) + i * 86400000).toISOString().slice(0, 10);
+    if (date > weekEnd) break;
+    if (days.has(date)) continue;
+    if (stated.get(date) === "rest") rest.push(date);
+    else unclassified.push(date);
+  }
+
   const metrics = (defs.data ?? [])
     .filter((d) => d.kind !== "text")
     .map((d) => ({
@@ -285,6 +325,9 @@ export async function getRangeFacts(
     notes: noteRows.data ?? [],
     experiments,
     daysWithRecords: days.size,
+    restDays: rest,
+    trainedDays: [...days].sort(),
+    unclassifiedDays: unclassified,
     importedRows,
     error: blocks.error ?? sets.error ?? entries.error,
   };

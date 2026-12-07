@@ -127,6 +127,10 @@ export interface SkillAnalysis {
  */
 export interface Coverage {
   days_with_records: number;
+  /** Stated as rest. A decision, and not the same as silence. */
+  rest_days: string[];
+  /** Nobody said what these were. Not rest, not training — unsaid. */
+  unclassified_days: string[];
   /** Reconstructed rows in the week, excluded from every figure above. */
   imported_rows_excluded: number;
   hypertrophy: {
@@ -216,6 +220,8 @@ export function analyseWeek(
     thresholds,
     coverage: {
       days_with_records: thisWeek.daysWithRecords,
+      rest_days: thisWeek.restDays,
+      unclassified_days: thisWeek.unclassifiedDays,
       imported_rows_excluded: thisWeek.importedRows,
       hypertrophy: {
         working_sets: weekSets.reduce((t, s) => t + s.sets_count, 0),

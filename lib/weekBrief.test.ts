@@ -31,6 +31,9 @@ const empty: WeekFacts = {
   notes: [],
   experiments: [],
   daysWithRecords: 0,
+  restDays: [],
+  trainedDays: [],
+  unclassifiedDays: [],
   importedRows: 0,
   error: null,
 };
@@ -119,15 +122,50 @@ console.log("weekBrief");
   check("an empty week is not a week off", text.includes("not a week without training"), text);
 }
 
-// --- a partly logged week names the days it does not cover -----------------
+// --- three kinds of day, and they are three different facts ----------------
 {
-  const { text } = composeWeekBrief({ ...empty, daysWithRecords: 4 }, []);
-  check("the days covered are counted", text.includes("4 of 7 days hold a record"), text);
+  const { text } = composeWeekBrief(
+    {
+      ...empty,
+      daysWithRecords: 4,
+      trainedDays: ["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-30"],
+      restDays: ["2026-10-29"],
+      unclassifiedDays: ["2026-10-31", "2026-11-01"],
+    },
+    [],
+  );
   check(
-    "the rest are named as unrecorded, not as rest",
-    text.includes("not the same as days without training"),
+    "the days covered are counted",
+    text.includes("4 of 7 days hold training or a check-in"),
     text,
   );
+  check("a recorded rest day is named as rest", text.includes("1 is a recorded rest day"), text);
+  check("and the date is given", text.includes("Rest recorded on 2026-10-29"), text);
+  check(
+    "a day nobody wrote about is not called rest",
+    text.includes("2 are days nobody wrote anything about") &&
+      text.includes("not the same as days without training"),
+    text,
+  );
+}
+
+// --- a week of nothing but stated rest is not an empty week ----------------
+{
+  const { text } = composeWeekBrief(
+    {
+      ...empty,
+      daysWithRecords: 0,
+      restDays: ["2026-10-26", "2026-10-27"],
+      unclassifiedDays: ["2026-10-28"],
+    },
+    [],
+  );
+  check(
+    "stated rest stops the week reading as unrecorded",
+    !text.includes("No day of this week holds a record of any kind"),
+    text,
+  );
+  check("and the rest is counted", text.includes("2 are recorded rest days"), text);
 }
 
 // --- a rate needs a denominator --------------------------------------------

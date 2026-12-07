@@ -6,6 +6,7 @@ import {
   ADHERENCE_LABELS,
   VERDICT_LABELS,
   type CoachWeeklyReport,
+  type Headline,
   type Verdict,
 } from "@/lib/coach/report";
 import { longDate } from "@/lib/time";
@@ -83,6 +84,26 @@ export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
         </Card>
       ) : null}
 
+      {/* ---- the two sentences read first ---------------------------------- */}
+      {report.verdict?.standout || report.verdict?.warning ? (
+        <div className="grid grid-cols-1 gap-3.5 min-[700px]:grid-cols-2">
+          {report.verdict.standout ? (
+            <Headlined
+              label="Standout"
+              tone="var(--stood)"
+              headline={report.verdict.standout}
+            />
+          ) : null}
+          {report.verdict.warning ? (
+            <Headlined
+              label="Principal warning"
+              tone="var(--missed)"
+              headline={report.verdict.warning}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       {/* ---- how the week went -------------------------------------------- */}
       {workstreams.length > 0 ? (
         <Card>
@@ -150,7 +171,7 @@ export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
         >
           The week in full
         </SectionTitle>
-        <Prose text={report.report_markdown} />
+        <Narrative text={report.report_markdown} />
       </Card>
 
       {report.warnings.length > 0 ? (
@@ -163,6 +184,71 @@ export function WeeklyReport({ report }: { report: CoachWeeklyReport }) {
           </ul>
         </Card>
       ) : null}
+    </div>
+  );
+}
+
+function Headlined({
+  label,
+  tone,
+  headline,
+}: {
+  label: string;
+  tone: string;
+  headline: Headline;
+}) {
+  return (
+    <Card style={{ borderColor: tone }}>
+      <SectionTitle tone={tone}>{label}</SectionTitle>
+      <p className="text-sm font-semibold leading-snug">{headline.title}</p>
+      <p className="mt-1 text-[12px] leading-snug text-text-dim">{headline.detail}</p>
+      {headline.evidence.length > 0 ? (
+        <ul className="tnum mt-1.5 space-y-0.5 text-[11px] leading-snug text-text-faint">
+          {headline.evidence.map((e, index) => (
+            <li key={index}>· {e}</li>
+          ))}
+        </ul>
+      ) : null}
+    </Card>
+  );
+}
+
+/**
+ * The narrative, whole, in the sections it wrote itself.
+ *
+ * Split on its own `##` headings rather than on fields the writer had to
+ * fill in separately: the report already has a structure, and asking for it
+ * twice is how the two drift apart. Everything before the first heading
+ * stays open as the lead; the rest collapse, because a week is read at a
+ * glance on a Wednesday and in full on a Sunday.
+ *
+ * Nothing is dropped. A report with no headings at all renders as one piece.
+ */
+function Narrative({ text }: { text: string }) {
+  const parts = text.split(/\n(?=##\s)/);
+  const lead = parts[0]?.startsWith("##") ? null : parts.shift() ?? null;
+
+  return (
+    <div className="space-y-2">
+      {lead ? <Prose text={lead} /> : null}
+      {parts.map((part, index) => {
+        const heading = part.match(/^##+\s+([^\n]*)/);
+        const body = part.slice(heading?.[0].length ?? 0).trim();
+        return (
+          <details
+            key={index}
+            open={index === 0}
+            className="rounded-[var(--radius)] border border-border"
+          >
+            <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
+              {heading?.[1]?.replace(/^\d+\.\s*/, "") ?? `Section ${index + 1}`}
+            </summary>
+            <div className="border-t border-border px-3 py-2">
+              <Prose text={body} />
+            </div>
+          </details>
+        );
+      })}
     </div>
   );
 }

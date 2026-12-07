@@ -11,6 +11,11 @@ import { longDate } from "@/lib/time";
 /**
  * The weekly reviews: the current one, and the archive beside it.
  *
+ * Three tabs, and the admin panel is not one of them. The page is for
+ * receiving coaching, not for submitting payloads: publishing a reading is
+ * something that happens once a week, behind a disclosure, while the focus
+ * and the review are what the page is open for the rest of the time.
+ *
  * Reports are not generated here. They are written against the week's facts
  * and published through /api/coach/weekly-report, which recomputes those
  * facts and refuses anything whose figures trace to nothing. This screen
@@ -20,65 +25,128 @@ import { longDate } from "@/lib/time";
  * — not an empty dashboard implying a week with nothing in it.
  */
 
+type Tab = "overview" | "archive" | "ask";
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: "overview", label: "Overview" },
+  { key: "archive", label: "Report archive" },
+  { key: "ask", label: "Ask coach" },
+];
+
 export function CoachReports({
   reports,
   lastFinishedWeek,
+  ask,
 }: {
   reports: CoachWeeklyReport[];
   /** The Monday of the most recent week that has finished. */
   lastFinishedWeek: string;
+  /** The conversational coach, unchanged, rendered into its own tab. */
+  ask: React.ReactNode;
 }) {
+  const [tab, setTab] = useState<Tab>("overview");
   const [week, setWeek] = useState<string | null>(reports[0]?.week_start ?? null);
-  const showing = reports.find((r) => r.week_start === week) ?? reports[0] ?? null;
-
-  if (!showing) {
-    return (
-      <Card>
-        <SectionTitle>Weekly review</SectionTitle>
-        <Empty>
-          No week has been read yet. The first report covers the week of{" "}
-          {longDate(lastFinishedWeek)}.
-        </Empty>
-        <Workbench lastFinishedWeek={lastFinishedWeek} />
-      </Card>
-    );
-  }
+  const latest = reports[0] ?? null;
+  const showing = reports.find((r) => r.week_start === week) ?? latest;
 
   return (
     <>
-      {reports.length > 1 ? (
+      <div role="tablist" aria-label="Coach" className="grid grid-cols-3 gap-2">
+        {TABS.map(({ key, label }) => {
+          const on = tab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setTab(key)}
+              className="h-[42px] rounded-xl border px-1 text-sm font-bold"
+              style={
+                on
+                  ? {
+                      background: "var(--accent)",
+                      borderColor: "var(--accent)",
+                      color: "var(--accent-text)",
+                    }
+                  : {
+                      background: "var(--surface-2)",
+                      borderColor: "var(--border)",
+                      color: "var(--text-dim)",
+                    }
+              }
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "overview" ? (
+        latest ? (
+          <WeeklyReport report={latest} />
+        ) : (
+          <Card>
+            <SectionTitle>Weekly review</SectionTitle>
+            <Empty>
+              No week has been read yet. The first report covers the week of{" "}
+              {longDate(lastFinishedWeek)}.
+            </Empty>
+          </Card>
+        )
+      ) : null}
+
+      {tab === "archive" ? (
+        <>
+          <Card>
+            <SectionTitle aside={`${reports.length} read`}>Published weeks</SectionTitle>
+            {reports.length === 0 ? (
+              <Empty>Nothing published yet.</Empty>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {reports.map((r) => {
+                  const on = r.week_start === showing?.week_start;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setWeek(r.week_start)}
+                      aria-pressed={on}
+                      className="tnum min-h-[34px] rounded-full border px-3 text-xs font-semibold"
+                      style={{
+                        borderColor: on ? "var(--accent)" : "var(--border)",
+                        color: on ? "var(--accent)" : "var(--text-dim)",
+                        background: on ? "var(--surface-2)" : "transparent",
+                      }}
+                    >
+                      {longDate(r.week_start)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+          {showing ? <WeeklyReport report={showing} /> : null}
+        </>
+      ) : null}
+
+      {tab === "ask" ? (
         <Card>
-          <SectionTitle aside={`${reports.length} weeks read`}>Weekly reviews</SectionTitle>
-          <div className="flex flex-wrap gap-1.5">
-            {reports.map((r) => {
-              const on = r.week_start === showing.week_start;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setWeek(r.week_start)}
-                  aria-pressed={on}
-                  className="tnum min-h-[34px] rounded-full border px-3 text-xs font-semibold"
-                  style={{
-                    borderColor: on ? "var(--accent)" : "var(--border)",
-                    color: on ? "var(--accent)" : "var(--text-dim)",
-                    background: on ? "var(--surface-2)" : "transparent",
-                  }}
-                >
-                  {longDate(r.week_start)}
-                </button>
-              );
-            })}
-          </div>
+          <SectionTitle aside="not stored against a week">Ask your coach</SectionTitle>
+          {ask}
         </Card>
       ) : null}
 
-      <WeeklyReport report={showing} />
-
-      <Card>
-        <SectionTitle>Publish a reading</SectionTitle>
-        <Workbench lastFinishedWeek={lastFinishedWeek} />
-      </Card>
+      {/* Out of the way of the coaching, on every tab: publishing is a thing
+          that happens once a week, and it was taking the top of the page. */}
+      <details className="rounded-[var(--radius)] border border-border bg-surface">
+        <summary className="cursor-pointer px-4 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-text-dim">
+          Report administration
+        </summary>
+        <div className="border-t border-border px-4 pb-4">
+          <Workbench lastFinishedWeek={lastFinishedWeek} />
+        </div>
+      </details>
     </>
   );
 }

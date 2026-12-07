@@ -103,6 +103,16 @@ const priority = z.object({
   level: z.enum(["high", "medium", "low"]).default("medium"),
 });
 
+/**
+ * The two sentences read first. Optional, because a week may have neither,
+ * and a standout invented to fill a card is worse than an empty one.
+ */
+const headline = z.object({
+  title: z.string().trim().min(1).max(120),
+  detail: z.string().trim().min(1).max(800),
+  evidence: z.array(z.string().trim().min(1).max(300)).max(8).default([]),
+});
+
 export const WeeklyReportSubmission = z.object({
   /** The Monday. The endpoint checks it is one and derives the Sunday. */
   week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -111,6 +121,9 @@ export const WeeklyReportSubmission = z.object({
   previous_plan_evaluation: z.array(priorPlanItem).max(10).nullish(),
   next_week_priorities: z.array(priority).max(3).nullish(),
   /** What the report could not establish. Stated, because silence reads as fine. */
+  verdict: z
+    .object({ standout: headline.nullish(), warning: headline.nullish() })
+    .nullish(),
   warnings: z.array(z.string().trim().min(1).max(400)).max(40).default([]),
   /**
    * Publish, or keep as a draft. A report that fails verification is stored
@@ -129,6 +142,8 @@ export const WeeklyReportSubmission = z.object({
 export const RETRY_WINDOW_MINUTES = 10;
 
 export type WeeklyReportSubmission = z.infer<typeof WeeklyReportSubmission>;
+export type Headline = z.infer<typeof headline>;
+export type WeekVerdict = { standout?: Headline | null; warning?: Headline | null };
 export type Assessment = z.infer<typeof assessment>;
 export type PriorPlanItem = z.infer<typeof priorPlanItem>;
 export type Priority = z.infer<typeof priority>;
@@ -147,6 +162,7 @@ export interface CoachWeeklyReport {
   performance_assessment: Assessment[] | null;
   previous_plan_evaluation: PriorPlanItem[] | null;
   next_week_priorities: Priority[] | null;
+  verdict: WeekVerdict | null;
   report_markdown: string;
   warnings: string[];
   analysis_version: string;
