@@ -1,5 +1,6 @@
 import { DailyTrack } from "@/components/progress/DailyTrack";
 import { HypertrophyDrill, SubjectNotes } from "@/components/progress/HypertrophyDrill";
+import { MuscleGroupTrack } from "@/components/progress/MuscleGroupTrack";
 import { QualityDots } from "@/components/progress/QualityDots";
 import { SnatchOutcomes } from "@/components/progress/SnatchOutcomes";
 import { WeeklyBars } from "@/components/progress/WeeklyBars";
@@ -249,6 +250,11 @@ export function HypertrophyProgress({
                 bars={bars}
               />
             ))}
+
+            {/* A region's bar is the sum of its muscles, which is the right
+                shape for "how much back work" and the wrong one for "which".
+                This is the same weeks taken apart. */}
+            <MuscleGroupTrack data={data} regions={regions} muscleGroups={muscleGroups} />
           </div>
 
           <p className="text-[11px] leading-snug text-text-dim">
