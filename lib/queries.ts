@@ -428,8 +428,8 @@ export async function getHistory(): Promise<HistoryData> {
           "session_id, weight_kg, attempts, full_stand_successes, received_not_stood, counts_as_full_lift",
         ),
     ),
-    safeRead<{ session_id: string; volume_load_kg: number | null }[]>((c) =>
-      c.from("hypertrophy_sets").select("session_id, volume_load_kg"),
+    safeRead<{ session_id: string; volume_load_kg: number | null; sets_count: number; is_drop: boolean }[]>(
+      (c) => c.from("hypertrophy_sets").select("session_id, volume_load_kg, sets_count, is_drop"),
     ),
     safeRead<{ session_id: string; best_hold_seconds: number | null }[]>((c) =>
       c.from("calisthenics_entries").select("session_id, best_hold_seconds"),
@@ -485,7 +485,9 @@ export async function getHistory(): Promise<HistoryData> {
   for (const set of hypertrophy.data ?? []) {
     const digest = digests.get(set.session_id);
     if (!digest) continue;
-    digest.hypertrophySets += 1;
+    // sets_count, and working sets only: the same rule the week charts and
+    // the Coach's analysis keep. A drop is the tail of the set above it.
+    if (!set.is_drop) digest.hypertrophySets += set.sets_count;
     digest.volumeLoadKg += Number(set.volume_load_kg ?? 0);
   }
 
@@ -1335,7 +1337,12 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
     const week = weekStartOf(date);
     const entry = perWeek.get(week) ?? { groups: {}, volume: 0 };
     const slug = groupName.get(groupOf.get(row.exercise_id) ?? -1) ?? "unassigned";
-    entry.groups[slug] = (entry.groups[slug] ?? 0) + 1;
+    // sets_count, not one per row. A row is a record and may stand for more
+    // than one set; the headline figure on the same card sums it, the setup
+    // detail below sums it, and the Coach's analysis sums it. Counting rows
+    // here made the chart disagree with the number above it whenever a row
+    // carried more than one set.
+    entry.groups[slug] = (entry.groups[slug] ?? 0) + row.sets_count;
     entry.volume += Number(row.volume_load_kg ?? 0);
     perWeek.set(week, entry);
   }

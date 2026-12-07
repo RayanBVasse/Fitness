@@ -46,6 +46,15 @@ export interface WeekSnatchBlock {
 
 export interface WeekSet {
   date: string;
+  /**
+   * The catalogue row, not its name.
+   *
+   * Everything downstream used to group these by name, which held only
+   * while no two exercises shared one. Progress has always grouped by id;
+   * carrying it here means both pages file a set under the same muscle for
+   * the same reason rather than for two reasons that usually agree.
+   */
+  exercise_id: number;
   exercise: string;
   machine: string | null;
   gym: string | null;
@@ -250,6 +259,7 @@ export async function getRangeFacts(
     })
     .map(({ row, date, gymId }) => ({
       date: date as string,
+      exercise_id: row.exercise_id,
       exercise: exerciseName.get(row.exercise_id) ?? "Exercise",
       machine: row.machine_label?.trim() || null,
       gym: gymId == null ? null : (gymName.get(gymId) ?? null),

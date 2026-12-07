@@ -169,8 +169,13 @@ export interface WeekAnalysis {
 }
 
 type Reference = {
-  /** Exercise name to muscle group. Names are unique within the catalogue. */
-  groupOfExercise: Map<string, { slug: string; name: string }>;
+  /**
+   * Exercise id to muscle group, which is how Progress has always filed a
+   * set. It was keyed on the name here, which held only while no two
+   * exercises shared one — two derivations agreeing for two different
+   * reasons is the kind of agreement that stops one day without warning.
+   */
+  groupOfExercise: Map<number, { slug: string; name: string }>;
   groups: { slug: string; name: string }[];
   /** Last date each group was trained, all time, logged rows only. */
   lastExposure: Map<string, string>;
@@ -367,7 +372,7 @@ function analyseGroups(
   reference: Reference,
   thresholds: Thresholds,
 ): GroupAnalysis[] {
-  const groupOf = (s: WeekSet) => reference.groupOfExercise.get(s.exercise) ?? null;
+  const groupOf = (s: WeekSet) => reference.groupOfExercise.get(s.exercise_id) ?? null;
 
   const inWindow = (facts: WeekFacts, from: string, to: string) =>
     working(facts.hypertrophySets).filter((s) => s.date >= from && s.date <= to);

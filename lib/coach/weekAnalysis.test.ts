@@ -28,6 +28,7 @@ function check(name: string, ok: boolean, detail?: unknown) {
 
 const set = (over: Partial<WeekSet> = {}): WeekSet => ({
   date: "2026-11-24",
+  exercise_id: EXERCISE_ID[String(over.exercise ?? "Pendulum squat")] ?? 1,
   exercise: "Pendulum squat",
   machine: "Maxim",
   gym: "White City",
@@ -85,11 +86,17 @@ const facts = (over: Partial<WeekFacts> = {}): WeekFacts => ({
   ...over,
 });
 
+const EXERCISE_ID: Record<string, number> = {
+  "Pendulum squat": 1,
+  "Leg extension": 2,
+  "Cable pushdown": 3,
+};
+
 const reference = {
   groupOfExercise: new Map([
-    ["Pendulum squat", { slug: "quads", name: "Quadriceps" }],
-    ["Leg extension", { slug: "quads", name: "Quadriceps" }],
-    ["Cable pushdown", { slug: "triceps", name: "Triceps" }],
+    [1, { slug: "quads", name: "Quadriceps" }],
+    [2, { slug: "quads", name: "Quadriceps" }],
+    [3, { slug: "triceps", name: "Triceps" }],
   ]),
   groups: [
     { slug: "quads", name: "Quadriceps" },
@@ -332,6 +339,46 @@ console.log("weekAnalysis");
   check(
     "snatch attempts need no area",
     measureGoal({ metric: "snatch_attempts", value: 10 }, snatch).done === 11,
+  );
+}
+
+// --- the two pages count the same thing the same way -----------------------
+//
+// Progress counted one per row here and summed sets_count everywhere else,
+// including in the figure at the top of the same card. These pin the rule
+// both derivations now keep: a row stands for sets_count sets.
+{
+  const a = run(
+    {
+      hypertrophySets: [
+        set({ sets_count: 3 }),
+        set({ sets_count: 1 }),
+        set({ sets_count: 2, is_drop: true }),
+      ],
+    },
+    {},
+    {},
+  );
+  const quads = a.muscle_groups.find((g) => g.slug === "quads")!;
+  check("a row stands for sets_count sets, not for one", quads.working_sets === 4, quads);
+  check("and a drop stands for none of them", a.coverage.hypertrophy.working_sets === 4, a.coverage);
+
+  // Two rows on one day is one exposure, however many sets they carried.
+  check("exposures count days, not rows", quads.exposures === 1, quads);
+}
+
+// --- a set is filed by its catalogue row, not by its name ------------------
+{
+  const renamed = run(
+    { hypertrophySets: [set({ exercise: "Pendulum squat (Maxim)", sets_count: 2 })] },
+    {},
+    {},
+  );
+  const quads = renamed.muscle_groups.find((g) => g.slug === "quads")!;
+  check(
+    "a renamed exercise stays under its muscle group",
+    quads.working_sets === 2,
+    quads,
   );
 }
 

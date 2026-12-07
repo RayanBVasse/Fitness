@@ -82,22 +82,20 @@ export async function getWeekAnalysis(weekStart: string): Promise<{
   const groupRows = groups.data ?? [];
   const groupById = new Map(groupRows.map((g) => [g.id, { slug: g.slug, name: g.name }]));
 
-  // Keyed on the exercise's name, because that is what a week's rows carry.
-  // The workout editor refuses a second entry with the same name in a list,
-  // so a name identifies one exercise.
-  const groupOfExercise = new Map<string, { slug: string; name: string }>();
+  // Keyed on the exercise's id, as Progress keys it. A name would work
+  // until two exercises shared one, and then only one of the two pages
+  // would notice.
+  const groupOfExercise = new Map<number, { slug: string; name: string }>();
   for (const e of exercises.data ?? []) {
     const group = e.muscle_group_id === null ? null : groupById.get(e.muscle_group_id);
-    if (group) groupOfExercise.set(e.name, group);
+    if (group) groupOfExercise.set(e.id, group);
   }
 
-  const nameOfExercise = new Map((exercises.data ?? []).map((e) => [e.id, e.name]));
   const lastExposure = new Map<string, string>();
   for (const row of lastUsed.data ?? []) {
     const date = (row.sessions as { session_date: string } | null)?.session_date;
     if (!date) continue;
-    const name = nameOfExercise.get(row.exercise_id);
-    const group = name ? groupOfExercise.get(name) : undefined;
+    const group = groupOfExercise.get(row.exercise_id);
     if (!group) continue;
     const held = lastExposure.get(group.slug);
     if (!held || date > held) lastExposure.set(group.slug, date);
