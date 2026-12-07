@@ -1,6 +1,7 @@
 import { DailyTrack } from "@/components/progress/DailyTrack";
 import { HypertrophyDrill, SubjectNotes } from "@/components/progress/HypertrophyDrill";
 import { QualityDots } from "@/components/progress/QualityDots";
+import { SnatchOutcomes } from "@/components/progress/SnatchOutcomes";
 import { WeeklyBars } from "@/components/progress/WeeklyBars";
 import {
   Card,
@@ -73,6 +74,12 @@ export function SnatchProgress({ data }: { data: ProgressData }) {
       <SectionTitle tone={hue} aside={plural(data.counts.snatchAttempts, "attempt")}>
         Snatch
       </SectionTitle>
+
+      {/* Before the per-load charts, because how an attempt ended is the
+          prior question: a stand rate is a reading of this. */}
+      <div className="mb-4">
+        <SnatchOutcomes data={data} />
+      </div>
 
       {loads.length === 0 ? (
         <InsufficientData reason="No substantiated full lifts in this window. A block counts only when it recorded both attempts and stands." />

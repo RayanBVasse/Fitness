@@ -908,6 +908,36 @@ export interface ProgressData {
   counts: ProgressCounts;
   /** Stand rate per week at each load, substantiated full lifts only. */
   snatchByLoad: { load_kg: number; points: { week: string; attempts: number; stood: number }[] }[];
+  /**
+   * Every attempt at a load, sorted into what the record can actually say.
+   *
+   * Four classes, not five. A lift caught and not stood is one row in the
+   * database whether standing was attempted and failed or never attempted
+   * at all — the outcome enum records the result, not the intent — so a
+   * deliberate catch and a failed stand are `received_not_stood` together
+   * and cannot be separated here. Splitting them would be a guess dressed
+   * as a measurement.
+   *
+   * `unclassified` is attempts the block never broke down: a total with no
+   * stand count, or a stand count with no catch count. Not failures, and
+   * not successes. Counted so the bar adds up to the attempts and the gap
+   * is visible rather than quietly absorbed.
+   *
+   * `dropped` is kept apart and never summed with the rest. 0001 documents
+   * why: the column overlaps received_not_stood by design, so a lift can be
+   * both caught and dropped, and adding them would count it twice.
+   */
+  snatchOutcomes: {
+    load_kg: number;
+    attempts: number;
+    stood: number;
+    /** Caught and not stood. Deliberate or failed — indistinguishable. */
+    received_not_stood: number;
+    /** Never received. */
+    missed: number;
+    unclassified: number;
+    dropped: number;
+  }[];
   /** Bar lifted per week, working and warm-up kept apart. */
   snatchTonnage: { week: string; working: number; warmup: number }[];
   /**
@@ -1041,6 +1071,9 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
           weight_kg: number;
           attempts: number | null;
           full_stand_successes: number | null;
+          received_not_stood: number | null;
+          /** Overlaps received_not_stood by design. Never summed with it. */
+          dropped: number | null;
           is_substantiated: boolean;
           is_warmup: boolean;
           quality_10: number | null;
@@ -1051,7 +1084,7 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
         c
           .from("v_snatch_blocks")
           .select(
-            "session_date, weight_kg, attempts, full_stand_successes, is_substantiated, is_warmup, quality_10, counts_as_full_lift, provenance",
+            "session_date, weight_kg, attempts, full_stand_successes, received_not_stood, dropped, is_substantiated, is_warmup, quality_10, counts_as_full_lift, provenance",
           )
           .gte("session_date", from)
           .lte("session_date", to),
@@ -1152,6 +1185,17 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
   // Logged only, and the attempts left out are counted so the omission can
   // be named rather than simply happening.
   const byLoad = new Map<number, { week: string; attempts: number; stood: number }[]>();
+  const outcomes = new Map<
+    number,
+    {
+      attempts: number;
+      stood: number;
+      received_not_stood: number;
+      missed: number;
+      unclassified: number;
+      dropped: number;
+    }
+  >();
   let snatchImportedAttempts = 0;
   for (const b of snatchBlocks.data ?? []) {
     if (!b.is_substantiated || !b.counts_as_full_lift) continue;
@@ -1163,6 +1207,36 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
     const load = Number(b.weight_kg);
     if (!Number.isFinite(load)) continue;
     const week = weekStartOf(b.session_date);
+
+    /* ---- what this block can be said to have been --------------------- */
+    //
+    // A null count is not a zero. A block recording six attempts and no
+    // stand count says nothing about how they went, and calling all six
+    // failures would invent six failures.
+    const stood = b.full_stand_successes == null ? null : Number(b.full_stand_successes);
+    const caught = b.received_not_stood == null ? null : Number(b.received_not_stood);
+    const sorted = (stood ?? 0) + (caught ?? 0);
+    // Only once both halves are known does the remainder mean "never
+    // received"; and never below zero, because a block whose parts exceed
+    // its total is inconsistent rather than negative.
+    const missed =
+      stood !== null && caught !== null ? Math.max(attempts - sorted, 0) : 0;
+    const entry = outcomes.get(load) ?? {
+      attempts: 0,
+      stood: 0,
+      received_not_stood: 0,
+      missed: 0,
+      unclassified: 0,
+      dropped: 0,
+    };
+    entry.attempts += attempts;
+    entry.stood += stood ?? 0;
+    entry.received_not_stood += caught ?? 0;
+    entry.missed += missed;
+    entry.unclassified += Math.max(attempts - sorted - missed, 0);
+    // Overlapping by design, so it rides alongside and never in the sum.
+    entry.dropped += Number(b.dropped ?? 0);
+    outcomes.set(load, entry);
     const list = byLoad.get(load) ?? [];
     const point = list.find((p) => p.week === week);
     if (point) {
@@ -1625,6 +1699,9 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
     snatchByLoad: [...byLoad.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([load_kg, points]) => ({ load_kg, points })),
+    snatchOutcomes: [...outcomes.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([load_kg, counts]) => ({ load_kg, ...counts })),
     snatchTonnage: [...tonnage.entries()]
       .sort((a, b) => (a[0] < b[0] ? -1 : 1))
       .map(([week, v]) => ({ week, ...v })),
