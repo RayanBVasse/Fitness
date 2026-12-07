@@ -75,7 +75,21 @@ export interface WeekFacts {
   /** This week's sets, and the four weeks before it, so a load can match. */
   hypertrophySets: WeekSet[];
   calisthenics: WeekSkill[];
-  metrics: { metric: string; label: string; unit: string | null; values: number[] }[];
+  /**
+   * Each dimension's week.
+   *
+   * `values` is kept because the brief states ranges and never a mean, and
+   * for that the dates do not matter. `points` carries them, because a plot
+   * without dates has to space its readings evenly and a week with two
+   * check-ins then a gap would draw as three consecutive days.
+   */
+  metrics: {
+    metric: string;
+    label: string;
+    unit: string | null;
+    values: number[];
+    points: { date: string; value: number }[];
+  }[];
   notes: ContextNote[];
   experiments: Experiment[];
   /** Days in the week holding any record at all. */
@@ -309,6 +323,10 @@ export async function getRangeFacts(
       values: (metricRows.data ?? [])
         .filter((r) => r.metric === d.slug && r.value_numeric != null)
         .map((r) => Number(r.value_numeric)),
+      points: (metricRows.data ?? [])
+        .filter((r) => r.metric === d.slug && r.value_numeric != null)
+        .map((r) => ({ date: r.metric_date, value: Number(r.value_numeric) }))
+        .sort((a, b) => a.date.localeCompare(b.date)),
     }))
     .filter((m) => m.values.length > 0);
 

@@ -15,6 +15,40 @@ function DateTargets({ days, selected, onSelect }: Props) {
   </g>)}</>;
 }
 
+/**
+ * What each day was, drawn under the readings taken on it.
+ *
+ * A readiness of 3 after three consecutive training days and the same 3
+ * after a rest day are different facts, and a line alone cannot tell them
+ * apart. This is the preceding demand, in the only form the record
+ * supports: what happened, not how hard it was.
+ *
+ * A stated rest day and a day nobody classified are drawn differently. An
+ * empty ring is an absence of record, never a rest.
+ */
+function DayStatusStrip({ days }: { days: Day[] }) {
+  const klass = (status: string) =>
+    status === "Trained" || status === "Session only"
+      ? styles.dayTrained
+      : status === "Rest"
+        ? styles.dayRest
+        : status === "Context only"
+          ? styles.dayContext
+          : styles.dayNone;
+
+  return (
+    <g pointerEvents="none">
+      {days.map((day, i) => (
+        <circle key={day.date} cx={xAt(i)} cy={152} r={3} className={klass(day.status)}>
+          <title>
+            {day.date}: {day.status.toLowerCase()}
+          </title>
+        </circle>
+      ))}
+    </g>
+  );
+}
+
 export function RecoveryPlot({ days, selected, onSelect }: Props) {
   const series = [{ slug: "fatigue", label: "Fatigue", className: styles.fatigueLine }, { slug: "readiness", label: "Readiness", className: styles.readinessLine }];
   const metric = (day: Day, slug: string) => day.metrics.find(m => m.metric === slug)?.value_numeric ?? null;
@@ -22,13 +56,14 @@ export function RecoveryPlot({ days, selected, onSelect }: Props) {
     <svg className={styles.plot} viewBox="0 0 372 194" role="group" aria-label="Daily fatigue and readiness, reported out of ten">
       {[0, 5, 10].map(v => <g key={v}><path d={`M20 ${yAt(v, 10)}H360`} className={styles.plotGrid} /><text x={12} y={yAt(v, 10) + 4} textAnchor="end">{v}</text></g>)}
       <DateTargets days={days} selected={selected} onSelect={onSelect} />
+      <DayStatusStrip days={days} />
       {series.map(s => {
         // Missing dates break the line instead of inventing intermediate readings.
         const segments = days.slice(1).flatMap((day, i) => { const a = metric(days[i], s.slug), b = metric(day, s.slug); return a == null || b == null ? [] : [`M${xAt(i)} ${yAt(a, 10)}L${xAt(i + 1)} ${yAt(b, 10)}`]; });
         return <g key={s.slug} className={s.className} pointerEvents="none"><path d={segments.join(" ")} fill="none" stroke="currentColor" strokeWidth={2} />{days.map((day, i) => { const value = metric(day, s.slug); return value == null ? null : <circle key={day.date} cx={xAt(i)} cy={yAt(value, 10)} r={3.5} fill="currentColor"><title>{day.date}: {s.label} {value}/10</title></circle>; })}</g>;
       })}
     </svg>
-    <div className={styles.legend}><span><i className={styles.fatigueKey} />Fatigue · solid</span><span><i className={styles.readinessKey} />Readiness · dashed</span></div>
+    <div className={styles.legend}><span><i className={styles.fatigueKey} />Fatigue · solid</span><span><i className={styles.readinessKey} />Readiness · dashed</span><span><i className={styles.dayTrainedKey} />Trained</span><span><i className={styles.dayRestKey} />Rest recorded</span><span><i className={styles.dayNoneKey} />Nothing recorded</span></div>
   </>;
 }
 

@@ -887,6 +887,26 @@ export interface SkillSeries {
   basis: "attempt" | "mixed" | "summary";
   /** What you wrote about this variation, newest first. */
   notes: SubjectNote[];
+  /**
+   * Control, where it was recorded at all.
+   *
+   * `recorded` is the denominator and is usually smaller than the attempts:
+   * most attempts say nothing about how they went up or came down, and
+   * treating an unticked box as "not controlled" would manufacture failures
+   * out of a field nobody filled in.
+   */
+  control: {
+    ascent: { recorded: number; controlled: number };
+    descent: { recorded: number; controlled: number };
+  };
+  /**
+   * Technical quality as given, one number per entry that carried one.
+   *
+   * Never averaged, for the reason the snatch ratings are not: a 1-10
+   * judgement made three times a week has no mean worth reading, and the
+   * spread is the finding.
+   */
+  quality: number[];
   /** Weeks with something recorded. A week absent is a week absent. */
   weeks: { week: string; attempts: number; successes: number }[];
   /**
@@ -1126,6 +1146,7 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
           attempts: number | null;
           successful_attempts: number | null;
           best_hold_seconds: number | null;
+          quality_10: number | null;
           assistance_id: number | null;
           provenance: Provenance;
           sessions: unknown;
@@ -1134,7 +1155,7 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
         c
           .from("calisthenics_entries")
           .select(
-            "id, skill_variation_id, attempts, successful_attempts, best_hold_seconds, assistance_id, provenance, sessions(session_date)",
+            "id, skill_variation_id, attempts, successful_attempts, best_hold_seconds, quality_10, assistance_id, provenance, sessions(session_date)",
           ),
       ),
       safeRead<SkillVariation[]>((c) => c.from("skill_variations").select("*")),
@@ -1369,11 +1390,17 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
   });
   const attemptRows = inWindow.length
     ? await safeRead<
-        { entry_id: string; succeeded: boolean | null; hold_seconds: number | null }[]
+        {
+          entry_id: string;
+          succeeded: boolean | null;
+          hold_seconds: number | null;
+          controlled_ascent: boolean | null;
+          controlled_descent: boolean | null;
+        }[]
       >((c) =>
         c
           .from("calisthenics_attempts")
-          .select("entry_id, succeeded, hold_seconds")
+          .select("entry_id, succeeded, hold_seconds, controlled_ascent, controlled_descent")
           .in(
             "entry_id",
             inWindow.map((e) => e.id),
@@ -1393,6 +1420,11 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
     best: number | null;
     entries: number;
     rows: number;
+    ascentRecorded: number;
+    ascentControlled: number;
+    descentRecorded: number;
+    descentControlled: number;
+    quality: number[];
     weeks: Map<string, { attempts: number; successes: number; hold: number | null }>;
   };
   // Keyed on variation AND assistance: a banded attempt and an unassisted one
@@ -1414,6 +1446,11 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
       best: null,
       entries: 0,
       rows: 0,
+      ascentRecorded: 0,
+      ascentControlled: 0,
+      descentRecorded: 0,
+      descentControlled: 0,
+      quality: [],
       weeks: new Map(),
     };
     // Totals keep the reconstruction and name their basis; the weekly chart
@@ -1429,6 +1466,18 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
 
     const rows = (attemptRows.data ?? []).filter((a) => a.entry_id === entry.id);
     acc.entries += 1;
+    if (entry.quality_10 != null) acc.quality.push(Number(entry.quality_10));
+    // A null is a box nobody ticked, not a rep that was uncontrolled.
+    for (const r of rows) {
+      if (r.controlled_ascent !== null) {
+        acc.ascentRecorded += 1;
+        if (r.controlled_ascent) acc.ascentControlled += 1;
+      }
+      if (r.controlled_descent !== null) {
+        acc.descentRecorded += 1;
+        if (r.controlled_descent) acc.descentControlled += 1;
+      }
+    }
     if (rows.length > 0) {
       acc.rows += 1;
       acc.attempts += rows.length;
@@ -1767,6 +1816,11 @@ export async function getProgress(days: number | null): Promise<ProgressData> {
           attempts: v.attempts,
           successes: v.successes,
           bestHoldSeconds: v.best,
+          control: {
+            ascent: { recorded: v.ascentRecorded, controlled: v.ascentControlled },
+            descent: { recorded: v.descentRecorded, controlled: v.descentControlled },
+          },
+          quality: v.quality,
           entries: v.entries,
           notes: notesBySkill.get(v.variationId) ?? [],
           basis:

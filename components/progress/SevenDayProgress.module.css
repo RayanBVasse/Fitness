@@ -54,6 +54,9 @@
 .otherKey,.partialKey { background:var(--partial); }
 .noneKey { background:var(--missed); }
 .qualityKey,.fatigueKey { background:var(--quality); }
+.dayTrainedKey { background:var(--ws-snatch); }
+.dayRestKey { background:var(--stood); }
+.dayNoneKey { background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
 .readinessKey { background:var(--accent); }
 .drill { margin-top:12px; border-top:1px solid var(--border); }
 .comparison { min-width:0; }
@@ -95,6 +98,14 @@
 .plotTarget { cursor:pointer; }
 .plotTarget:focus-visible { outline:none; }
 .plotTarget:focus-visible rect { stroke:var(--accent); stroke-width:1.5; }
+/* What each day was, under the readings taken on it. A readiness of 3 after
+   three trained days and the same 3 after a rest day are different facts,
+   and the plot could not tell them apart. */
+.dayTrained { fill:var(--ws-snatch); }
+.dayRest { fill:var(--stood); }
+.dayContext { fill:var(--text-faint); }
+.dayNone { fill:none; stroke:var(--border); stroke-width:1; }
+
 .fatigueLine { color:var(--quality); }
 .readinessLine { color:var(--accent); }
 .readinessLine path { stroke-dasharray:4 3; }

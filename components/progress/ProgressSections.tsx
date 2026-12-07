@@ -366,6 +366,36 @@ export function CalisthenicsProgress({ data }: { data: ProgressData }) {
                     {s.assistance ? ` · ${s.assistance}` : ""}
                     {s.basis !== "attempt" ? " · from block totals" : ""}
                   </span>
+                  {/* Completing a movement and controlling it are different
+                      things, and the denominator is the attempts that said
+                      so — an unticked box is not an uncontrolled rep. */}
+                  {s.control.ascent.recorded > 0 || s.control.descent.recorded > 0 ? (
+                    <span className="tnum block text-[10px] text-text-faint">
+                      {s.control.ascent.recorded > 0
+                        ? `up controlled ${s.control.ascent.controlled}/${s.control.ascent.recorded}`
+                        : null}
+                      {s.control.ascent.recorded > 0 && s.control.descent.recorded > 0
+                        ? " · "
+                        : null}
+                      {s.control.descent.recorded > 0
+                        ? `down ${s.control.descent.controlled}/${s.control.descent.recorded}`
+                        : null}
+                      {s.control.ascent.recorded + s.control.descent.recorded < s.attempts * 2
+                        ? " · rest not recorded"
+                        : null}
+                    </span>
+                  ) : null}
+                  {/* The ratings as given. A 1-10 judgement has no mean
+                      worth reading, so the spread is what is shown. */}
+                  {s.quality.length > 0 ? (
+                    <span className="tnum block text-[10px] text-text-faint">
+                      quality{" "}
+                      {s.quality.length === 1
+                        ? s.quality[0]
+                        : `${Math.min(...s.quality)}–${Math.max(...s.quality)}`}
+                      {` across ${s.quality.length} rated`}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="tnum shrink-0 text-right">
                   <span className="block text-sm font-semibold">

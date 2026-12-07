@@ -136,7 +136,12 @@ console.log("monthBrief");
     month({
       facts: facts({
         hypertrophySets: matchedPair,
-        metrics: [{ metric: "soreness", label: "Soreness", unit: null, values: [2, 7, 4] }],
+        metrics: [{ metric: "soreness", label: "Soreness", unit: null, values: [2, 7, 4],
+          points: [
+            { date: "2026-10-05", value: 2 },
+            { date: "2026-10-12", value: 7 },
+            { date: "2026-10-19", value: 4 },
+          ] }],
       }),
     }),
     [],
