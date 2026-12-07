@@ -203,6 +203,7 @@ console.log("weekBrief");
           measurement: "Stand rate at 45 kg.", comparison: null, workstream: "snatch",
           status: "collecting", started_on: "2026-10-20", ended_on: null,
           outcome: null, outcome_note: null, followed: "declined",
+          evidence_strength: null, last_reviewed_on: null,
           updated_at: "2026-10-29T00:00:00Z",
         },
         {
@@ -211,6 +212,7 @@ console.log("weekBrief");
           measurement: "Success rate.", comparison: null, workstream: null,
           status: "collecting", started_on: "2026-10-20", ended_on: null,
           outcome: null, outcome_note: null, followed: "not_yet",
+          evidence_strength: null, last_reviewed_on: null,
           updated_at: "2026-10-29T00:00:00Z",
         },
       ],

@@ -26,11 +26,12 @@ import { longDate } from "@/lib/time";
  * — not an empty dashboard implying a week with nothing in it.
  */
 
-type Tab = "overview" | "archive" | "ask";
+type Tab = "overview" | "archive" | "register" | "ask";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
-  { key: "archive", label: "Report archive" },
+  { key: "archive", label: "Archive" },
+  { key: "register", label: "Register" },
   { key: "ask", label: "Ask coach" },
 ];
 
@@ -39,6 +40,8 @@ export function CoachReports({
   lastFinishedWeek,
   ask,
   progress,
+  register,
+  months,
 }: {
   reports: CoachWeeklyReport[];
   /** The Monday of the most recent week that has finished. */
@@ -47,6 +50,13 @@ export function CoachReports({
   ask: React.ReactNode;
   /** This week against the latest report's countable goals, by rank. */
   progress: Record<number, GoalProgress>;
+  /**
+   * The register, and the monthly reviews, both of which used to sit on
+   * Progress. They are coaching rather than measurement: a hypothesis is a
+   * reading of the numbers, not one of them.
+   */
+  register: React.ReactNode;
+  months: React.ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [week, setWeek] = useState<string | null>(reports[0]?.week_start ?? null);
@@ -55,7 +65,7 @@ export function CoachReports({
 
   return (
     <>
-      <div role="tablist" aria-label="Coach" className="grid grid-cols-3 gap-2">
+      <div role="tablist" aria-label="Coach" className="grid grid-cols-2 gap-2 min-[560px]:grid-cols-4">
         {TABS.map(({ key, label }) => {
           const on = tab === key;
           return (
@@ -131,8 +141,15 @@ export function CoachReports({
             )}
           </Card>
           {showing ? <WeeklyReport report={showing} /> : null}
+
+          {/* The months, beneath the weeks they cover. A month is not seven
+              days concatenated and is written looking back, so it reads as
+              its own thing rather than as a summary of the list above. */}
+          {months}
         </>
       ) : null}
+
+      {tab === "register" ? register : null}
 
       {tab === "ask" ? (
         <Card>

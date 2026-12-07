@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { CoachChat } from "@/components/coach/CoachChat";
 import { CoachReports } from "@/components/coach/CoachReports";
-import { getPublishedReports } from "@/lib/queries";
+import { CoachReviewPanel } from "@/components/notes/CoachReviewPanel";
+import { ExperimentRegister } from "@/components/progress/ExperimentRegister";
+import { Card } from "@/components/ui";
+import { composeMonthBrief } from "@/lib/monthBrief";
+import { getMonthFacts, previousMonth } from "@/lib/monthFacts";
+import { getExperiments, getPublishedReports, getReferenceData, readReview } from "@/lib/queries";
 import { getWeekAnalysis } from "@/lib/coach/weekAnalysisQuery";
 import { measureGoal, type GoalProgress } from "@/lib/coach/weekAnalysis";
 import { addDaysIso, mondayOf } from "@/lib/coach/report";
-import { londonToday } from "@/lib/time";
+import { londonTime, londonToday } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -16,13 +21,35 @@ export const dynamic = "force-dynamic";
  * The reviews come first. They are the part that persists and the part that
  * next Sunday is checked against; the chat is where a question about them
  * gets asked, and it keeps working exactly as it did.
+ *
+ * The register and the monthly reviews moved here from Progress. Both are
+ * readings rather than measurements — a hypothesis is something made of the
+ * numbers, not one of them — and they were sitting on the page that counts.
  */
 export default async function CoachPage() {
   const today = londonToday();
   // The last Monday that has a finished week behind it.
   const lastFinishedWeek = mondayOf(addDaysIso(mondayOf(today), -1));
-  const reports = await getPublishedReports();
+  const [reports, experiments, reference] = await Promise.all([
+    getPublishedReports(),
+    getExperiments(),
+    getReferenceData(),
+  ]);
   const latest = reports[0] ?? null;
+
+  // The month underway and the one before it: the pair you would be writing
+  // about, since a monthly review is written looking back.
+  const months = await Promise.all(
+    [today.slice(0, 7), previousMonth(today.slice(0, 7))].map(async (month) => {
+      const facts = await getMonthFacts(month);
+      return {
+        month,
+        label: facts.label,
+        brief: composeMonthBrief(facts, reference.thirdParties).text,
+        review: await readReview("month", month),
+      };
+    }),
+  );
 
   /**
    * How this week is going against what was asked for.
@@ -62,6 +89,24 @@ export default async function CoachPage() {
         // A fresh conversation per visit, as before; history lives in
         // coach_messages and a conversation picker is still to come.
         ask={<CoachChat conversationId={randomUUID()} />}
+        register={
+          <Card>
+            <ExperimentRegister experiments={experiments} today={today} />
+          </Card>
+        }
+        months={months.map((m) => (
+          <Card key={m.month}>
+            <CoachReviewPanel
+              scope="month"
+              periodKey={m.month}
+              label={m.label}
+              content={m.review?.content ?? null}
+              updatedAt={m.review ? londonTime(m.review.updated_at) : null}
+              brief={m.brief}
+              canWrite
+            />
+          </Card>
+        ))}
       />
     </div>
   );

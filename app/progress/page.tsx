@@ -5,22 +5,17 @@ import { MonthlyProgress } from "@/components/progress/MonthlyProgress";
 import { getMonthlyProgress } from "@/lib/monthlyProgressQuery";
 import { resolveMonth } from "@/lib/monthDates";
 import {
-  getExperiments,
   getProgress,
   getReferenceData,
   getSnatchSuccessBySource,
-  readReview,
 } from "@/lib/queries";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, InsufficientData, MIN_ATTEMPTS_FOR_RATE, SectionTitle } from "@/components/ui";
 import { CoachReviewPanel } from "@/components/notes/CoachReviewPanel";
 import { Coverage } from "@/components/progress/Coverage";
-import { ExperimentRegister } from "@/components/progress/ExperimentRegister";
 import { londonTime, londonToday, longDate } from "@/lib/time";
 import { composeWeekBrief } from "@/lib/weekBrief";
 import { getWeekFacts } from "@/lib/weekFacts";
-import { composeMonthBrief } from "@/lib/monthBrief";
-import { getMonthFacts, previousMonth } from "@/lib/monthFacts";
 import {
   BodyProgress,
   CalisthenicsProgress,
@@ -67,11 +62,10 @@ export default async function ProgressPage({
   const today = londonToday();
   const selectedMonth = resolveMonth(monthParam, today);
 
-  const [{ data, error }, reference, progress, experiments] = await Promise.all([
+  const [{ data, error }, reference, progress] = await Promise.all([
     getSnatchSuccessBySource(),
     getReferenceData(),
     getProgress(period.days),
-    getExperiments(),
   ]);
   if (error) return <SetupNotice error={error} />;
   const daily = period.days === 7
@@ -100,23 +94,6 @@ export default async function ProgressPage({
         return [week, composeWeekBrief(facts, reference.thirdParties).text] as const;
       }),
     ),
-  );
-
-  // The month in progress and the one before it, which is the pair you
-  // would be writing about. A monthly review is written looking back, so
-  // the finished month matters more than the one underway.
-  const thisMonth = monthDashboard ? selectedMonth : today.slice(0, 7);
-  const months = [thisMonth, previousMonth(thisMonth)];
-  const monthly = await Promise.all(
-    months.map(async (month) => {
-      const facts = await getMonthFacts(month);
-      return {
-        month,
-        label: facts.label,
-        brief: composeMonthBrief(facts, reference.thirdParties).text,
-        review: await readReview("month", month),
-      };
-    }),
   );
 
   const counts = progress.counts;
@@ -297,35 +274,14 @@ export default async function ProgressPage({
           </p>
         </Card> : null}
 
-        {/* Beside the reviews, because that is where these come from: an
-            outside reader proposes something, and this is where it stops
-            being a sentence in a conversation. A column, not the page: a
-            text field run to 1100px is harder to write in, not easier. */}
-        <Card>
-          <ExperimentRegister experiments={experiments} today={londonToday()} />
-        </Card>
-
         {/* The weekly reviews touching this window, newest first. The
             current week always appears, empty or not, so there is somewhere
-            to paste one; the rest are the archive, each still editable. No
-            facts block yet — a week's brief is not seven days concatenated,
-            and inventing one here would make it look like the app had
-            computed the week. */}
-        {/* The monthly review, above the weeks it covers. */}
-        {monthly.map((m) => (
-          <Card key={m.month} className="lg:col-span-2">
-            <CoachReviewPanel
-              scope="month"
-              periodKey={m.month}
-              label={m.label}
-              content={m.review?.content ?? null}
-              updatedAt={m.review ? londonTime(m.review.updated_at) : null}
-              brief={m.brief}
-              canWrite
-            />
-          </Card>
-        ))}
+            to paste one; the rest are the archive, each still editable.
 
+            These stay. The register and the monthly reviews went to Coach,
+            which is where a reading belongs — but a pasted weekly review is
+            written beside the week's own figures, and moving it away from
+            them would cost more than the tidiness is worth. */}
         {(monthDashboard ? [] : progress.weeklyReviews).map(({ week, review }) => (
           <Card key={week} className="lg:col-span-2">
             <CoachReviewPanel

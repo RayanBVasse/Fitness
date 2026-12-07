@@ -128,7 +128,18 @@ export type ExperimentOutcome = "supported" | "not_supported" | "inconclusive";
  *
  * `outcome` is written by a person who read the evidence. Nothing computes it.
  */
-export type ExperimentKind = "hypothesis" | "recommendation";
+/**
+ * What a register entry is.
+ *
+ * A hypothesis is asked what the evidence showed. A recommendation is asked
+ * whether you did it. An observation is asked neither yet: it is a pattern
+ * somebody noticed more than once, and deciding what it means is what
+ * promotes it into one of the other two.
+ */
+export type ExperimentKind = "hypothesis" | "recommendation" | "observation";
+
+/** How much sits behind an observation. Said, never inferred from wording. */
+export type EvidenceStrength = "single" | "repeated" | "consistent";
 export type FollowedThrough = "not_yet" | "followed" | "partly" | "declined";
 
 export interface Experiment {
@@ -147,6 +158,10 @@ export interface Experiment {
   outcome_note: string | null;
   /** Advice only: what you did about it. Null on a hypothesis. */
   followed: FollowedThrough | null;
+  /** How much is behind it. Null where nobody has said. */
+  evidence_strength: EvidenceStrength | null;
+  /** When it was last looked at. Null means not since it was written. */
+  last_reviewed_on: string | null;
   updated_at: string;
 }
 
@@ -179,17 +194,32 @@ export const EXPERIMENT_OUTCOME_LABELS: Record<
     not_supported: "It did not help",
     inconclusive: "Could not tell",
   },
+  // An observation is noticed, not judged. The database refuses an outcome
+  // on one; these exist so the type is total and read if that ever changes.
+  observation: {
+    supported: "Borne out",
+    not_supported: "Did not hold",
+    inconclusive: "Still unclear",
+  },
 };
 
 export const EXPERIMENT_KIND_LABELS: Record<ExperimentKind, string> = {
   hypothesis: "Hypothesis",
   recommendation: "Recommendation",
+  observation: "Observation",
+};
+
+export const EVIDENCE_STRENGTH_LABELS: Record<EvidenceStrength, string> = {
+  single: "Seen once",
+  repeated: "Seen again",
+  consistent: "Holds throughout",
 };
 
 /** What the long field is called, which depends on what the row is. */
 export const EXPERIMENT_STATEMENT_LABELS: Record<ExperimentKind, string> = {
   hypothesis: "Hypothesis",
   recommendation: "The advice",
+  observation: "What keeps happening",
 };
 
 export const FOLLOWED_LABELS: Record<FollowedThrough, string> = {

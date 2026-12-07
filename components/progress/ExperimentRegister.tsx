@@ -37,7 +37,7 @@ import {
  * because it is the commonest honest answer and the easiest to skip past.
  */
 
-const KINDS: ExperimentKind[] = ["hypothesis", "recommendation"];
+const KINDS: ExperimentKind[] = ["hypothesis", "recommendation", "observation"];
 const STATUSES: ExperimentStatus[] = ["proposed", "collecting", "concluded", "abandoned"];
 const OUTCOMES: ExperimentOutcome[] = ["inconclusive", "supported", "not_supported"];
 const FOLLOWED: FollowedThrough[] = ["not_yet", "followed", "partly", "declined"];
@@ -331,7 +331,9 @@ function Form({
         </div>
         <p className="mt-1 text-[10px] leading-snug text-text-faint">
           A hypothesis is something you test. A recommendation is something you were told, and
-          the question at the end is whether you did it.
+          the question at the end is whether you did it. An observation is a pattern you have
+          noticed more than once and not yet decided about — deciding is what turns it into one
+          of the other two.
         </p>
       </div>
 

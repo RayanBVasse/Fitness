@@ -231,7 +231,9 @@ const Actions = z.discriminatedUnion("action", [
     action: z.literal("save_experiment"),
     /** Absent when this is a new one. */
     experiment_id: uuid.nullable().optional(),
-    kind: z.enum(["hypothesis", "recommendation"]),
+    kind: z.enum(["hypothesis", "recommendation", "observation"]),
+    evidence_strength: z.enum(["single", "repeated", "consistent"]).nullable().optional(),
+    last_reviewed_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     title: z.string().trim().min(1).max(200),
     statement: z.string().trim().min(1).max(2000),
     measurement: z.string().trim().min(1).max(2000),
@@ -986,6 +988,16 @@ export async function POST(request: Request) {
         // Advice you declined showed you nothing, so there is nothing to
         // conclude about it. Stated here rather than left to a check
         // constraint, whose error nobody can read.
+        if (input.outcome && input.kind === "observation") {
+          return NextResponse.json(
+            {
+              error:
+                "An observation is something you noticed, not something you have judged. Decide what it means and it becomes a hypothesis or a recommendation; until then there is no verdict to record.",
+            },
+            { status: 400 },
+          );
+        }
+
         const declined = input.kind === "recommendation" && input.followed === "declined";
         if (input.outcome && declined) {
           return NextResponse.json(
@@ -1011,8 +1023,11 @@ export async function POST(request: Request) {
           // describe evidence that is still being collected.
           outcome: finished && !declined ? (input.outcome ?? null) : null,
           outcome_note: finished ? (input.outcome_note?.trim() || null) : null,
-          // Only advice is followed. A hypothesis is tested.
+          // Only advice is followed. A hypothesis is tested, and an
+          // observation is neither — it is noticed.
           followed: input.kind === "recommendation" ? (input.followed ?? "not_yet") : null,
+          evidence_strength: input.evidence_strength ?? null,
+          last_reviewed_on: input.last_reviewed_on ?? null,
         };
 
         const result = input.experiment_id
