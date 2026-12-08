@@ -7,18 +7,18 @@ import { monthLabel, nextMonth, previousMonth } from "@/lib/monthDates";
 import { isoWeekday, longDate, weekdayName } from "@/lib/time";
 import { snatchCounts, skillResult } from "@/lib/dailyProgress";
 import { exerciseSetups, matchedReps, outcomeTone, OUTCOME_MARKS } from "@/lib/progressPresentation";
-import type { AssistanceType, Exercise, Gym, SkillVariation } from "@/lib/types";
-import { MIN_ATTEMPTS_FOR_RATE } from "@/components/ui";
+import type { AssistanceType, Exercise, Gym, MuscleGroup, SkillVariation } from "@/lib/types";
+import { MIN_ATTEMPTS_FOR_RATE, mgColour } from "@/components/ui";
 import styles from "./MonthlyProgress.module.css";
 
-type Props = { data: MonthlyProgressData; today: string; exercises: Exercise[]; gyms: Gym[]; variations: SkillVariation[]; assistance: AssistanceType[] };
+type Props = { data: MonthlyProgressData; today: string; exercises: Exercise[]; gyms: Gym[]; variations: SkillVariation[]; assistance: AssistanceType[]; muscleGroups: MuscleGroup[] };
 const shortDate = (date: string) => `${Number(date.slice(8))} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(date.slice(5, 7)) - 1]}`;
 const kindLabel: Record<EvidenceKind, string> = { logged: "App log", historical: "Historical record", mixed: "Mixed evidence", rest: "Rest", context: "Context only", none: "No record", future: "Future date" };
 const kindCode: Record<EvidenceKind, string> = { logged: "LOG", historical: "HIST", mixed: "H+L", rest: "REST", context: "CTX", none: "", future: "" };
 const kindClass: Record<EvidenceKind, string> = { logged: styles.logged, historical: styles.historical, mixed: styles.mixed, rest: styles.rest, context: styles.context, none: styles.noRecord, future: styles.future };
 const metric = (day: MonthlyProgressData["days"][number], slug: string) => day.metrics.find(m => m.metric === slug)?.value_numeric ?? null;
 
-export function MonthlyProgress({ data, today, exercises, gyms, variations, assistance }: Props) {
+export function MonthlyProgress({ data, today, exercises, gyms, variations, assistance, muscleGroups }: Props) {
   const { days, counts } = data;
   const [selection, setSelection] = useState(days.findLast(d => d.kind === "logged" || d.kind === "mixed")?.date ?? days.findLast(d => d.kind !== "none" && d.kind !== "future")?.date ?? data.from);
   const [tab, setTab] = useState<"Snatch" | "Hypertrophy" | "Calisthenics">("Snatch");
@@ -79,7 +79,8 @@ export function MonthlyProgress({ data, today, exercises, gyms, variations, assi
         <p className={styles.subtle}>Each bar is normalised within its load; counts provide the sample size. * Incomplete blocks excluded. Warm-ups and cooldowns are excluded.</p>
         {data.milestones.length ? <details className={styles.milestones}><summary>Other milestones · {data.milestones.length} historical observations</summary><p className={styles.subtle}>Retained as historical evidence, separate from logged reliability. Unknown attempts never become a denominator.</p>{data.milestones.map((m, i) => <button key={i} type="button" onClick={() => setSelection(m.date)}>{shortDate(m.date)} · {m.weight ?? "?"} kg · {m.stood} stood · attempts {m.attempts ?? "unknown"}</button>)}</details> : null}
       </div> : tab === "Hypertrophy" ? <div className={styles.workstream}>
-        <h4>Training dose · directly logged sets</h4>{data.weeks.map(w => { const n = days.filter(d => d.date >= w.from && d.date <= w.to).reduce((sum, d) => sum + d.sets.reduce((a, s) => a + s.sets_count, 0), 0); return <p className={styles.doseWeek} key={w.from}><strong>{shortDate(w.from)}–{shortDate(w.to)}</strong><span>{n || "—"} sets recorded</span></p>; })}
+        <MonthlyMuscleGrid data={data} exercises={exercises} muscleGroups={muscleGroups} onSelect={setSelection} selected={day.date} />
+        <MonthlyChanges data={data} exercises={exercises} gyms={gyms} onSelect={setSelection} />
         <p className={styles.subtle}>{counts.historicalSets} historical sets remain separate. Set dose and cross-machine tonnage do not establish progression.</p>
         <MonthlyExercise data={data} exercises={exercises} gyms={gyms} onSelect={setSelection} />
       </div> : <div className={styles.workstream}>
@@ -94,6 +95,173 @@ export function MonthlyProgress({ data, today, exercises, gyms, variations, assi
     </Card>
     <p className={styles.footnote}>Historical milestones remain visible. Rates require documented denominators. Month-to-month progression requires matched exercise or skill conditions and compatible recording coverage; this review does not compute a blended trend.</p>
   </section>;
+}
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+
+/**
+ * Which muscles were worked, on which day, and where the gaps are.
+ *
+ * A weekly set total answered none of those: twenty-six sets over six days
+ * and twenty-six over two read identically, and neither says whether a
+ * muscle group went a fortnight untouched. One row per group and one column
+ * per day does, at a glance.
+ *
+ * Four states, told apart by a glyph and not only by a colour. A figure is
+ * sets recorded for that group. A dot is a day that was trained with nothing
+ * recorded for this group. An "r" is a day recorded as rest. A hatched cell
+ * is a day with no record at all — unknown, and not a zero. Every active
+ * group gets a row whether or not it was worked, because a row of nothing is
+ * the thing most worth seeing.
+ *
+ * Shading is the group's own hue at an intensity set by the count, so a row
+ * carries one hue and needs no legend. Drop sets are counted here, as they
+ * are in the month's headline figure; the matched comparisons below exclude
+ * them.
+ */
+function MonthlyMuscleGrid({ data, exercises, muscleGroups, onSelect, selected }: { data: MonthlyProgressData; exercises: Exercise[]; muscleGroups: MuscleGroup[]; onSelect: (date: string) => void; selected: string }) {
+  const groupOf = new Map(exercises.map(e => [e.id, e.muscle_group_id]));
+  const columns = data.days.filter(d => d.date <= data.through);
+  const perGroup = new Map<number, Map<string, number>>();
+  for (const d of columns) for (const set of d.sets) {
+    // An exercise whose group is unrecorded, or that is not in the catalogue
+    // at all, is not quietly filed under a group it might belong to.
+    const id = groupOf.get(set.exercise_id) ?? 0;
+    const row = perGroup.get(id) ?? new Map<string, number>();
+    row.set(d.date, (row.get(d.date) ?? 0) + set.sets_count);
+    perGroup.set(id, row);
+  }
+  const rows = [
+    ...muscleGroups.filter(g => g.is_active || perGroup.has(g.id)).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ id: g.id, name: g.name, slug: g.slug as string | null, byDate: perGroup.get(g.id) ?? new Map<string, number>() })),
+    ...(perGroup.has(0) ? [{ id: 0, name: "Group unrecorded", slug: null, byDate: perGroup.get(0)! }] : []),
+  ];
+  const max = Math.max(1, ...rows.flatMap(r => [...r.byDate.values()]));
+  // The trailing row is not a muscle group and is not counted as one.
+  const groups = rows.filter(r => r.id !== 0);
+  const worked = groups.filter(r => r.byDate.size > 0).length;
+  return <>
+    <div className={styles.heading}><h4>Where the sets went &middot; directly logged</h4><span className={styles.subtle}>{worked} of {groups.length} groups recorded this month</span></div>
+    {rows.length === 0 ? <p className={styles.subtle}>No muscle groups are catalogued, so logged sets cannot be grouped.</p> : <div className={styles.scroll}>
+      <table className={styles.muscleTable} style={{ minWidth: `${190 + columns.length * 22}px` }}>
+        <thead><tr><th scope="col">Muscle group</th>{columns.map(d => <th scope="col" key={d.date} className={isoWeekday(d.date) === 1 ? styles.weekEdge : undefined}><button type="button" onClick={() => onSelect(d.date)} aria-pressed={selected === d.date} aria-label={`Inspect ${weekdayName(d.date)} ${shortDate(d.date)}`}>{Number(d.date.slice(8))}</button></th>)}<th scope="col">Sets</th></tr></thead>
+        <tbody>{rows.map(r => {
+          const total = [...r.byDate.values()].reduce((a, b) => a + b, 0);
+          const last = [...r.byDate.keys()].sort().at(-1) ?? null;
+          const since = last ? daysBetween(last, data.through) : null;
+          return <tr key={r.id} style={{ "--hue": mgColour(r.slug) } as CSSProperties}>
+            <th scope="row">{r.name}<small>{last == null ? "no record this month" : since === 0 ? `worked ${shortDate(last)}` : `${since} day${since === 1 ? "" : "s"} since ${shortDate(last)}`}</small></th>
+            {columns.map(d => {
+              const n = r.byDate.get(d.date) ?? 0;
+              const trained = d.kind === "logged" || d.kind === "mixed";
+              const [cls, mark, says] = n > 0
+                ? [styles.worked, String(n), `${n} set${n === 1 ? "" : "s"} recorded`]
+                : d.kind === "historical" ? [styles.histCell, "h", "historical record · set detail is not in this grid"]
+                : trained ? [styles.notThisGroup, "·", "trained, with nothing recorded for this group"]
+                : d.kind === "rest" ? [styles.restCell, "r", "recorded as a rest day"]
+                : [styles.unknownCell, "", "no record · unknown, not zero"];
+              return <td key={d.date}><span className={`${styles.muscleCell} ${cls}`} style={n > 0 ? { "--rating": `${14 + Math.round(n / max * 48)}%` } as CSSProperties : undefined} title={`${r.name} · ${weekdayName(d.date)} ${shortDate(d.date)}: ${says}`}><span className="sr-only">{`${r.name}, ${weekdayName(d.date)} ${shortDate(d.date)}: ${says}`}</span><span aria-hidden>{mark}</span></span></td>;
+            })}
+            <td className={styles.rowTotal}>{total || "—"}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>}
+    <div className={styles.legend}><span>a number &middot; sets recorded, shaded by count</span><span>a dot &middot; trained, nothing for this group</span><span>r &middot; recorded rest</span><span>h &middot; historical record</span><span>hatched &middot; no record</span></div>
+    <div className={styles.doseStrip}>{data.weeks.map(w => {
+      const inWeek = columns.filter(d => d.date >= w.from && d.date <= w.to);
+      const n = inWeek.reduce((sum, d) => sum + d.sets.reduce((a, set) => a + set.sets_count, 0), 0);
+      return <p key={w.from}><strong>{shortDate(w.from)}–{shortDate(w.to)}</strong><span>{n || "—"}</span><small>sets over {inWeek.filter(d => d.sets.length > 0).length} of {inWeek.length} day{inWeek.length === 1 ? "" : "s"}</small></p>;
+    })}</div>
+    <p className={styles.subtle}>Sets, not tonnage: a set at one machine is not comparable with a set at another, so nothing here is added across setups. Days without a record are unknown rather than rest, and a rest day is the one that was recorded as one.</p>
+  </>;
+}
+
+/**
+ * Whether anything went up, where the conditions allow the question.
+ *
+ * The dropdown below can answer it one setup at a time, which means it was
+ * answered for the setup somebody thought to choose. This reads every setup
+ * at once and says which moved.
+ *
+ * A change is only stated where the comparison is matched. Within one
+ * exercise, gym, machine, side and recorded order: at an identical load, the
+ * best recorded working set and the number of sets; or, where no load repeats
+ * across two dates, an identical rep count and the load it was carried at. A
+ * setup where both the load and the reps moved is listed with both figures
+ * and no delta, because a heavier set at fewer reps is two changes and not
+ * an improvement in either.
+ *
+ * First and last recorded date in the month, not a line of best fit. Two
+ * observations are what the records hold and a trend drawn through two
+ * points is a drawing.
+ */
+type MatchedChange = { key: string; label: string; at: string; from: { date: string; value: number; sets: number }; to: { date: string; value: number; sets: number }; unit: "reps" | "kg" } | { key: string; label: string; at: null; from: { date: string; load: number; reps: number }; to: { date: string; load: number; reps: number } };
+
+function MonthlyChanges({ data, exercises, gyms, onSelect }: { data: MonthlyProgressData; exercises: Exercise[]; gyms: Gym[]; onSelect: (date: string) => void }) {
+  const all = exerciseSetups(data.days, exercises, gyms);
+  const setups = all.filter(s => s.identified);
+  const vague = all.length - setups.length;
+  const changes: MatchedChange[] = [];
+  for (const setup of setups) {
+    const working = (date: string) => (setup.byDate.get(date) ?? []).filter(x => !x.is_drop && x.load_kg != null && x.reps != null);
+    const dates = [...setup.byDate.keys()].filter(d => working(d).length > 0).sort();
+    if (dates.length < 2) continue;
+    const spread = (pick: (row: { load_kg: number | null; reps: number | null }) => number) => {
+      const seen = new Map<number, string[]>();
+      for (const date of dates) for (const row of working(date)) {
+        const at = pick(row);
+        const held = seen.get(at) ?? [];
+        if (!held.includes(date)) held.push(date);
+        seen.set(at, held);
+      }
+      return [...seen.entries()].filter(([, ds]) => ds.length > 1).sort((a, b) => b[1].length - a[1].length || b[0] - a[0])[0] ?? null;
+    };
+    const byLoad = spread(row => row.load_kg!);
+    if (byLoad) {
+      const [load, ds] = byLoad;
+      const read = (date: string) => { const rows = working(date).filter(x => x.load_kg === load); return { date, value: Math.max(...rows.map(x => x.reps!)), sets: rows.reduce((n, x) => n + x.sets_count, 0) }; };
+      changes.push({ key: setup.key, label: setup.label, at: `${load} kg`, from: read(ds[0]), to: read(ds[ds.length - 1]), unit: "reps" });
+      continue;
+    }
+    const byReps = spread(row => row.reps!);
+    if (byReps) {
+      const [reps, ds] = byReps;
+      const read = (date: string) => { const rows = working(date).filter(x => x.reps === reps); return { date, value: Math.max(...rows.map(x => x.load_kg!)), sets: rows.reduce((n, x) => n + x.sets_count, 0) }; };
+      changes.push({ key: setup.key, label: setup.label, at: `${reps} reps`, from: read(ds[0]), to: read(ds[ds.length - 1]), unit: "kg" });
+      continue;
+    }
+    const heaviest = (date: string) => { const rows = working(date), top = rows.reduce((a, b) => (b.load_kg! > a.load_kg! ? b : a)); return { date, load: top.load_kg!, reps: top.reps! }; };
+    changes.push({ key: setup.key, label: setup.label, at: null, from: heaviest(dates[0]), to: heaviest(dates[dates.length - 1]) });
+  }
+  // Everything left out, not only the setups seen once: a setup recorded
+  // twice with no load or rep figure on it is just as uncomparable.
+  const left = setups.length - changes.length;
+  const moved = (c: MatchedChange) => (c.at == null ? -1 : Math.abs(c.to.value - c.from.value) + Math.abs(c.to.sets - c.from.sets));
+  const ordered = [...changes].sort((a, b) => moved(b) - moved(a) || a.label.localeCompare(b.label));
+  const shown = ordered.slice(0, 6), rest = ordered.slice(6);
+  const row = (c: MatchedChange) => <div className={styles.changeRow} key={c.key}>
+    <strong>{c.label.split(" · ").slice(0, 3).join(" · ")}</strong>
+    {c.at == null
+      ? <p className={styles.changeFigures}><button type="button" onClick={() => onSelect(c.from.date)}>{shortDate(c.from.date)}</button> {c.from.load} kg &times; {c.from.reps} &rarr; <button type="button" onClick={() => onSelect(c.to.date)}>{shortDate(c.to.date)}</button> {c.to.load} kg &times; {c.to.reps}</p>
+      : <p className={styles.changeFigures}>at {c.at} &middot; <button type="button" onClick={() => onSelect(c.from.date)}>{shortDate(c.from.date)}</button> {c.from.value} {c.unit} in {c.from.sets} set{c.from.sets === 1 ? "" : "s"} &rarr; <button type="button" onClick={() => onSelect(c.to.date)}>{shortDate(c.to.date)}</button> {c.to.value} {c.unit} in {c.to.sets} set{c.to.sets === 1 ? "" : "s"}</p>}
+    <span className={styles.deltas}>{c.at == null
+      ? <span className={styles.flat}>load and reps both moved &middot; not matched</span>
+      : <><Delta value={c.to.value - c.from.value} unit={c.unit} /><Delta value={c.to.sets - c.from.sets} unit="sets" /></>}</span>
+  </div>;
+  return <>
+    <div className={styles.heading}><h4>What moved, where the setup matched</h4><span className={styles.subtle}>{ordered.filter(c => moved(c) > 0).length} of {ordered.length} comparable setups changed</span></div>
+    {ordered.length === 0 ? <p className={styles.subtle}>No setup with identified equipment was recorded on two dates this month, so nothing can be compared.</p> : shown.map(row)}
+    {rest.length ? <details className={styles.milestones}><summary>{rest.length} more comparable setup{rest.length === 1 ? "" : "s"}</summary>{rest.map(row)}</details> : null}
+    <p className={styles.subtle}>Matched within exercise, gym, machine, side and recorded order; drop sets excluded. &ldquo;{"Reps"}&rdquo; is the highest-rep working set at that load on the day, never an average. {left ? `${left} setup${left === 1 ? " is" : "s are"} left out for want of two dates carrying a load and a rep count: one observation is not a change. ` : ""}{vague ? `${vague} more ${vague === 1 ? "has" : "have"} no gym or equipment recorded and cannot be matched at all. ` : ""}A change in a figure is a change in a figure; whether it is progress depends on what else moved.</p>
+  </>;
+}
+
+function Delta({ value, unit }: { value: number; unit: string }) {
+  if (value === 0) return <span className={styles.flat}>{unit} unchanged</span>;
+  const size = Math.abs(value);
+  // "1 sets" reads as a bug in the figure rather than in the sentence.
+  const named = size === 1 && unit !== "kg" ? unit.replace(/s$/, "") : unit;
+  return <span className={value > 0 ? styles.up : styles.down}>{value > 0 ? "↑" : "↓"} {size} {named}</span>;
 }
 
 function MonthlyExercise({ data, exercises, gyms, onSelect }: { data: MonthlyProgressData; exercises: Exercise[]; gyms: Gym[]; onSelect: (date: string) => void }) {

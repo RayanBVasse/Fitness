@@ -175,6 +175,7 @@ export default async function ProgressPage({
 
       {monthDashboard ? <MonthlyProgress key={selectedMonth} data={monthDashboard.data} today={today}
         exercises={reference.exercises} gyms={reference.gyms} variations={reference.skillVariations} assistance={reference.assistanceTypes}
+        muscleGroups={reference.muscleGroups}
       /> : null}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
