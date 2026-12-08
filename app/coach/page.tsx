@@ -6,7 +6,13 @@ import { ExperimentRegister } from "@/components/progress/ExperimentRegister";
 import { Card } from "@/components/ui";
 import { composeMonthBrief } from "@/lib/monthBrief";
 import { getMonthFacts, previousMonth } from "@/lib/monthFacts";
-import { getExperiments, getPublishedReports, getReferenceData, readReview } from "@/lib/queries";
+import {
+  getExperiments,
+  getLiveFindings,
+  getPublishedReports,
+  getReferenceData,
+  readReview,
+} from "@/lib/queries";
 import { getWeekAnalysis } from "@/lib/coach/weekAnalysisQuery";
 import { measureGoal, type GoalProgress } from "@/lib/coach/weekAnalysis";
 import { addDaysIso, mondayOf } from "@/lib/coach/report";
@@ -30,10 +36,11 @@ export default async function CoachPage() {
   const today = londonToday();
   // The last Monday that has a finished week behind it.
   const lastFinishedWeek = mondayOf(addDaysIso(mondayOf(today), -1));
-  const [reports, experiments, reference] = await Promise.all([
+  const [reports, experiments, reference, findings] = await Promise.all([
     getPublishedReports(),
     getExperiments(),
     getReferenceData(),
+    getLiveFindings(),
   ]);
   const latest = reports[0] ?? null;
 
@@ -86,6 +93,7 @@ export default async function CoachPage() {
         reports={reports}
         lastFinishedWeek={lastFinishedWeek}
         progress={progress}
+        findings={findings}
         // A fresh conversation per visit, as before; history lives in
         // coach_messages and a conversation picker is still to come.
         ask={<CoachChat conversationId={randomUUID()} />}

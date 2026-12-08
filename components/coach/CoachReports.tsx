@@ -4,8 +4,10 @@ import { useState, useTransition } from "react";
 import { Card, Empty, SectionTitle } from "@/components/ui";
 import { WeeklyReport } from "@/components/coach/WeeklyReport";
 import { WeekPreview } from "@/components/coach/WeekPreview";
+import { IntelligencePanel } from "@/components/coach/IntelligencePanel";
 import type { WeekAnalysis } from "@/lib/coach/weekAnalysis";
 import type { CoachWeeklyReport } from "@/lib/coach/report";
+import type { CoachFinding } from "@/lib/queries";
 import type { GoalProgress } from "@/lib/coach/weekAnalysis";
 import { longDate } from "@/lib/time";
 
@@ -42,6 +44,7 @@ export function CoachReports({
   progress,
   register,
   months,
+  findings,
 }: {
   reports: CoachWeeklyReport[];
   /** The Monday of the most recent week that has finished. */
@@ -57,6 +60,8 @@ export function CoachReports({
    */
   register: React.ReactNode;
   months: React.ReactNode;
+  /** The intelligence panel's live run. Provisional, and not priorities. */
+  findings: CoachFinding[];
 }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [week, setWeek] = useState<string | null>(reports[0]?.week_start ?? null);
@@ -95,6 +100,11 @@ export function CoachReports({
           );
         })}
       </div>
+
+      {/* Above the week's reading, because it is the part that changes
+          between Sundays: the reading is written once and this is read
+          against the days since. */}
+      {tab === "overview" ? <IntelligencePanel findings={findings} /> : null}
 
       {tab === "overview" ? (
         latest ? (

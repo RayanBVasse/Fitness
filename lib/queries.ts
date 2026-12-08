@@ -2055,3 +2055,63 @@ export async function getPreviousReport(weekStart: string): Promise<CoachWeeklyR
   );
   return result.data?.[0] ?? null;
 }
+
+/* ===========================================================================
+ * The intelligence panel's findings, and the sources they cite.
+ * ======================================================================== */
+
+export interface CoachFinding {
+  id: string;
+  generated_at: string;
+  rank: number;
+  workstream: Workstream | null;
+  headline: string;
+  evidence: { text?: string } | null;
+  interpretation: string | null;
+  confidence: "high" | "moderate" | "low" | "insufficient";
+  confidence_note: string | null;
+  action: "maintain" | "monitor" | "modify" | "investigate";
+  /** Resolved from the join table. Only verified sources can be here. */
+  sources: { id: string; citation: string; identifier: string; title: string }[];
+}
+
+/** The live run, newest first. Superseded runs stay in the table. */
+export async function getLiveFindings(): Promise<CoachFinding[]> {
+  const findings = await safeRead<Omit<CoachFinding, "sources">[]>((c) =>
+    c
+      .from("coach_findings")
+      .select<string, Omit<CoachFinding, "sources">>(
+        "id, generated_at, rank, workstream, headline, evidence, interpretation, " +
+          "confidence, confidence_note, action",
+      )
+      .eq("superseded", false)
+      .order("rank"),
+  );
+  const rows = findings.data ?? [];
+  if (rows.length === 0) return [];
+
+  // The embed comes back as an array whatever the cardinality, so it is
+  // typed as one and flattened below rather than cast into a shape the
+  // client does not actually return.
+  const links = await safeRead<
+    {
+      finding_id: string;
+      coach_evidence: { id: string; citation: string; identifier: string; title: string }[];
+    }[]
+  >((c) =>
+    c
+      .from("coach_finding_sources")
+      .select("finding_id, coach_evidence(id, citation, identifier, title)")
+      .in(
+        "finding_id",
+        rows.map((r) => r.id),
+      ),
+  );
+
+  return rows.map((row) => ({
+    ...row,
+    sources: (links.data ?? [])
+      .filter((l) => l.finding_id === row.id)
+      .flatMap((l) => l.coach_evidence ?? []),
+  }));
+}
