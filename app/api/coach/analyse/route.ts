@@ -69,7 +69,26 @@ moderate: a real signal with a short series or one window.
 low: a pattern worth watching that one more session could overturn.
 insufficient: the records cannot settle it. This is an answer, not a weak yes, and a sparse week should produce several.
 
-Return 3 to 5 findings, most important first. Be concise and lead with the finding.`;
+Return 3 to 5 findings, most important first. Be concise and lead with the finding.
+
+THE SHAPE
+Return this and nothing else. These field names are the contract; a finding using any other name for a field is discarded unread.
+
+{
+  "findings": [
+    {
+      "rank": 1,
+      "workstream": "snatch" | "hypertrophy" | "calisthenics" | null,
+      "headline": "the finding in one line",
+      "evidence_text": "the figures it rests on, with the window and the n",
+      "interpretation": "your reading, or null",
+      "confidence": "high" | "moderate" | "low" | "insufficient",
+      "confidence_note": "why that level, or null",
+      "action": "maintain" | "monitor" | "modify" | "investigate",
+      "source_ids": ["an id from evidence, or none at all"]
+    }
+  ]
+}`;
 
 const Finding = z.object({
   rank: z.number().int().min(1).max(5),
@@ -86,6 +105,21 @@ const Finding = z.object({
 });
 
 const Reply = z.object({ findings: z.array(Finding).min(1).max(5) });
+
+/**
+ * Which fields were wrong, as a short list.
+ *
+ * A zod error stringifies to every issue in full, which on four findings is
+ * a paragraph of JSON on screen and tells a reader nothing they can act on.
+ * The field names are the whole of what is useful.
+ */
+function fieldsAtFault(error: z.ZodError): string {
+  const names = new Set(
+    error.issues.map((issue) => issue.path.filter((p) => typeof p === "string").join(".")),
+  );
+  const listed = [...names].filter(Boolean).sort();
+  return listed.length > 0 ? listed.join(", ") : "the overall shape";
+}
 
 export async function POST() {
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -120,8 +154,16 @@ export async function POST() {
 
   /* ---- ask ------------------------------------------------------------- */
   const client = new Anthropic({ apiKey });
-  let parsed: z.infer<typeof Reply>;
-  try {
+
+  /**
+   * One turn, and one correction.
+   *
+   * A reply in the wrong shape is a misunderstanding rather than a refusal,
+   * and naming the fields that were missing fixes it far more often than
+   * failing does — the same single retry the Coach's verifier uses, for the
+   * same reason.
+   */
+  async function ask(correction?: string) {
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 8000,
@@ -133,7 +175,8 @@ export async function POST() {
           role: "user",
           content:
             `${JSON.stringify(bundle)}\n\n` +
-            "Return JSON only, shaped { findings: [...] }, with no prose around it.",
+            "Return JSON only, in the shape given above, with no prose around it." +
+            (correction ? `\n\n${correction}` : ""),
         },
       ],
     });
@@ -144,7 +187,31 @@ export async function POST() {
       .join("")
       .trim();
     const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-    parsed = Reply.parse(JSON.parse(json));
+    return Reply.safeParse(JSON.parse(json));
+  }
+
+  let parsed: z.infer<typeof Reply>;
+  try {
+    let attempt = await ask();
+    if (!attempt.success) {
+      attempt = await ask(
+        "Your previous reply did not use the field names above: " +
+          fieldsAtFault(attempt.error) +
+          ". Send the same findings again using exactly those names.",
+      );
+    }
+    if (!attempt.success) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "The analysis came back in a shape this app does not accept, twice. " +
+            `The fields at fault were: ${fieldsAtFault(attempt.error)}. Nothing was stored.`,
+        },
+        { status: 502 },
+      );
+    }
+    parsed = attempt.data;
   } catch (err) {
     if (err instanceof Anthropic.APIError) {
       return NextResponse.json(
