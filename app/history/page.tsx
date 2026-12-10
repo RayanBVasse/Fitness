@@ -35,6 +35,10 @@ export default async function HistoryPage() {
       restDays={history.restDays}
       reconstructedCount={history.reconstructedCount}
       heavyThresholdKg={reference.heavyThresholdKg}
+      laneRows={history.laneRows}
+      exercises={reference.exercises}
+      muscleGroups={reference.muscleGroups}
+      regions={reference.muscleRegions}
     />
   );
 }

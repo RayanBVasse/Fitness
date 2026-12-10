@@ -1,4 +1,6 @@
 import { safeRead } from "./supabase";
+import { LANE_METRICS } from "./historyLanes";
+import type { MetricRow, SetRow, SnatchRow } from "./historyLanes";
 import type { CoachWeeklyReport } from "./coach/report";
 import { londonToday } from "./time";
 import type { ThirdParty } from "./coach/verify";
@@ -394,6 +396,15 @@ export interface SessionDigest {
 
 export interface HistoryData {
   sessions: SessionDigest[];
+  /**
+   * The rows the month lanes are counted from, unaggregated.
+   *
+   * A digest answers "what was this session"; a lane answers "how much moved
+   * on this day, in what, against how it felt". The second needs the load and
+   * rep on each set and the muscle its exercise belongs to, which the digest
+   * folds away, so the rows travel beside it rather than being read twice.
+   */
+  laneRows: { snatch: SnatchRow[]; sets: SetRow[]; metrics: MetricRow[] };
   /** Dates explicitly marked as rest. A date absent from both this and the
    *  session list was simply never logged, which is not the same thing. */
   restDays: string[];
@@ -408,7 +419,7 @@ export interface HistoryData {
  * a view would have to be migrated every time it does.
  */
 export async function getHistory(): Promise<HistoryData> {
-  const [sessions, snatch, hypertrophy, calisthenics, rest] = await Promise.all([
+  const [sessions, snatch, hypertrophy, calisthenics, rest, metrics] = await Promise.all([
     safeRead<SessionSummary[]>((c) =>
       c.from("v_session_summary").select("*").order("session_date", { ascending: false }),
     ),
@@ -419,17 +430,35 @@ export async function getHistory(): Promise<HistoryData> {
         attempts: number | null;
         full_stand_successes: number | null;
         received_not_stood: number | null;
+        // Generated: stood + caught, and null where attempts were never
+        // counted. The lanes read this; the digest counts the parts.
+        received_total: number | null;
         counts_as_full_lift: boolean;
       }[]
     >((c) =>
       c
         .from("v_snatch_blocks")
         .select(
-          "session_id, weight_kg, attempts, full_stand_successes, received_not_stood, counts_as_full_lift",
+          "session_id, weight_kg, attempts, full_stand_successes, received_not_stood, received_total, counts_as_full_lift",
         ),
     ),
-    safeRead<{ session_id: string; volume_load_kg: number | null; sets_count: number; is_drop: boolean }[]>(
-      (c) => c.from("hypertrophy_sets").select("session_id, volume_load_kg, sets_count, is_drop"),
+    // load_kg and reps come too: volume_load_kg is generated with a
+    // coalesce, so a set logged without a load arrives as 0 kg rather than as
+    // nothing, and the lanes recompute from the parts to tell those apart.
+    safeRead<
+      {
+        session_id: string;
+        exercise_id: number;
+        load_kg: number | null;
+        reps: number | null;
+        volume_load_kg: number | null;
+        sets_count: number;
+        is_drop: boolean;
+      }[]
+    >((c) =>
+      c
+        .from("hypertrophy_sets")
+        .select("session_id, exercise_id, load_kg, reps, volume_load_kg, sets_count, is_drop"),
     ),
     safeRead<{ session_id: string; best_hold_seconds: number | null }[]>((c) =>
       c.from("calisthenics_entries").select("session_id, best_hold_seconds"),
@@ -437,10 +466,20 @@ export async function getHistory(): Promise<HistoryData> {
     safeRead<{ day: string }[]>((c) =>
       c.from("days").select("day").eq("status", "rest").order("day", { ascending: false }),
     ),
+    safeRead<MetricRow[]>((c) =>
+      c
+        .from("daily_metrics")
+        .select<string, MetricRow>("metric_date, metric, value_numeric")
+        .in("metric", LANE_METRICS)
+        .not("value_numeric", "is", null),
+    ),
   ]);
 
   const error = sessions.error ?? snatch.error ?? hypertrophy.error ?? calisthenics.error;
-  if (!sessions.data) return { sessions: [], restDays: [], reconstructedCount: 0, error };
+  const empty = { snatch: [], sets: [], metrics: [] };
+  if (!sessions.data) {
+    return { sessions: [], laneRows: empty, restDays: [], reconstructedCount: 0, error };
+  }
 
   const digests = new Map<string, SessionDigest>(
     sessions.data.map((s) => [
@@ -504,6 +543,12 @@ export async function getHistory(): Promise<HistoryData> {
   const list = [...digests.values()];
   return {
     sessions: list,
+    laneRows: {
+      snatch: snatch.data ?? [],
+      sets: hypertrophy.data ?? [],
+      // A metric read that failed is no readings, not readings of zero.
+      metrics: metrics.data ?? [],
+    },
     restDays: (rest.data ?? []).map((r) => r.day),
     reconstructedCount: list.filter((s) => s.provenance !== "logged").length,
     error,
