@@ -116,10 +116,10 @@ export function HistoryList({
         const monthAttempts = sum(entries.map((s) => s.snatchAttempts));
         const monthStood = sum(entries.map((s) => s.snatchStood));
 
-        // Days that have not happened yet hold no record, but they are not
-        // unrecorded either, so the current month stops at today rather than
-        // trailing a fortnight of hatch.
-        const monthDays = laneDays.filter((d) => d.date.startsWith(key) && d.date <= today);
+        // The whole calendar month, the days still to come included: the
+        // current month is read as a frame filling up, so it keeps its full
+        // width and the remainder stands hatched until it is lived.
+        const monthDays = laneDays.filter((d) => d.date.startsWith(key));
 
         // A lane of nothing is dropped only where its absence says nothing:
         // a scale that went unreported, or exercises nobody gave a group. An
@@ -217,7 +217,13 @@ export function HistoryList({
           >
             {countable ? (
               <>
-                <MonthLanes lanes={lanes} days={monthDays} label={label} regions={laned} />
+                <MonthLanes
+                  lanes={lanes}
+                  days={monthDays}
+                  label={label}
+                  regions={laned}
+                  today={today}
+                />
                 <p className="mt-1 text-[10px] leading-snug text-text-faint">
                   Each lane keeps its own scale, shared across every month. A line stops where
                   the day holds no record; a day on the baseline moved nothing, which is not the

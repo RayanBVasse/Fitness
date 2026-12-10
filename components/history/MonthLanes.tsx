@@ -21,6 +21,9 @@ import type { MuscleRegion } from "@/lib/types";
  *
  * The hatched band marks days with no record at all, and runs through every
  * lane at once, because the absence is of the day rather than of a series.
+ * The current month keeps its full width, so its remainder stands hatched
+ * too -- the same mark, since a day not yet lived holds no record either,
+ * but named as what it is when hovered rather than as a day that was missed.
  *
  * Names and figures are HTML beside the plot rather than text inside it: the
  * SVG scales with the column, and text inside it would scale too, which on a
@@ -66,11 +69,14 @@ export function MonthLanes({
   days,
   label,
   regions,
+  today,
 }: {
   lanes: Lane[];
   days: HistoryDay[];
   label: string;
   regions: MuscleRegion[];
+  /** Today in London, so days still to come are not called missed. */
+  today?: string;
 }) {
   if (days.length === 0 || lanes.length === 0) return null;
 
@@ -91,9 +97,13 @@ export function MonthLanes({
     else gaps.push({ from: i, to: i });
   }
 
+  // Every fifth day, plus the first and last. The last is dropped when it
+  // would sit on top of the one before it, which is what a 31-day month does
+  // to the 30th.
   const ticks = days
     .map((day, index) => ({ day, index, n: Number(day.date.slice(8)) }))
-    .filter(({ n, index }) => n === 1 || n % 5 === 0 || index === days.length - 1);
+    .filter(({ n, index }) => n === 1 || n % 5 === 0 || index === days.length - 1)
+    .filter(({ index }, i, all) => i === 0 || index - all[i - 1].index > 1);
 
   return (
     <div>
@@ -139,9 +149,11 @@ export function MonthLanes({
               fill="url(#lane-gap)"
             >
               <title>
-                {from === to
-                  ? `${weekdayName(days[from].date)} ${Number(days[from].date.slice(8))} \u2014 no record`
-                  : `${to - from + 1} days with no record`}
+                {today !== undefined && days[from].date > today
+                  ? `${to - from + 1} day${to === from ? "" : "s"} still to come`
+                  : from === to
+                    ? `${weekdayName(days[from].date)} ${Number(days[from].date.slice(8))} \u2014 no record`
+                    : `${to - from + 1} days with no record`}
               </title>
             </rect>
           ))}
