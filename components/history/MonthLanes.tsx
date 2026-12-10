@@ -103,7 +103,7 @@ export function MonthLanes({
             <div key={lane.key} className="flex h-10 flex-col justify-center">
               <span className="text-[11px] font-semibold leading-tight">{lane.label}</span>
               <span className="tnum text-[9px] leading-tight text-text-faint">
-                {lane.empty ? "none recorded" : `0\u2013${figure(lane.max, lane.unit)}`}
+                {lane.empty ? "none this month" : `0\u2013${figure(lane.max, lane.unit)}`}
               </span>
             </div>
           ))}

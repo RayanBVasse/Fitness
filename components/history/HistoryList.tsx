@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { Card } from "@/components/ui";
+import { MonthCard } from "@/components/history/MonthCard";
 import { MonthLanes } from "@/components/history/MonthLanes";
-import { longDate, weekdayName } from "@/lib/time";
-import { WORKSTREAM_LABELS } from "@/lib/types";
+import { londonToday, longDate } from "@/lib/time";
 import type { Exercise, MuscleGroup, MuscleRegion } from "@/lib/types";
 import type { HistoryData, SessionDigest } from "@/lib/queries";
 import {
@@ -14,26 +13,34 @@ import {
 } from "@/lib/historyLanes";
 
 /**
- * History as a scannable record rather than a stack of cards.
+ * History at two depths.
  *
- * Three things drove the layout:
- *   - Every imported session carries the same provenance sentence. Repeated 79
- *     times it is noise, so it is stated once at the top.
- *   - Only 7 of 79 sessions recorded a gym, so "gym not recorded" is omitted
- *     rather than printed on the other 72.
- *   - The number that makes a session worth remembering is the heaviest load
- *     stood, so it is the one figure set large on each row.
+ * Collapsed, a month is its strip of days: one hue in three steps by the
+ * heaviest load touched, which read down a year says where the training was
+ * dense and where it thinned out. Two steps were useless here -- 47.5 kg
+ * appears in almost every snatch session, so a "heavy = 47.5 kg+" rule
+ * painted nearly every day the same. The break that carries information is
+ * 50 kg, the load actually being contested. Disciplines are never colour.
  *
- * The month strip is a single hue in three steps, by the heaviest load touched.
- * Two steps were useless here: 47.5 kg appears in almost every snatch session,
- * so a "heavy = 47.5 kg+" rule painted nearly every day the same. The break
- * that carries information is 50 kg, the load actually being contested.
- * Disciplines are text chips, never colour alone.
+ * Expanded, the month is its lanes: load and reported scales on one axis of
+ * days, which is how one month is actually studied. The provenance sentence
+ * every imported session carries is stated once at the top rather than on
+ * each of them.
  */
 
 /** Steps for the month strip, in kilograms. */
 const WORKING_KG = 47.5;
 const CONTESTED_KG = 50;
+
+/**
+ * Regions with no lane of their own.
+ *
+ * Shoulders and core were never one of the splits trained to; the region
+ * exists so that every muscle group has a home, not because a shoulders day
+ * happens. Its work is not folded into another lane -- a lateral raise is
+ * not chest volume -- so the footnote says when a month put work there.
+ */
+const UNLANED_REGIONS = new Set(["shoulders_core"]);
 
 type Props = {
   sessions: SessionDigest[];
@@ -61,6 +68,7 @@ export function HistoryList({
   const rested = new Set(restDays);
   const first = sessions.at(-1);
   const last = sessions.at(0);
+  const today = londonToday();
 
   // Every calendar day the record spans, counted once. The lanes are sliced
   // out of this per month, and the ceilings come from all of it: a lane
@@ -80,6 +88,7 @@ export function HistoryList({
     regions,
   });
   const ceilings = laneCeilings(laneDays, regions);
+  const laned = regions.filter((region) => !UNLANED_REGIONS.has(region.slug));
 
   return (
     <div className="space-y-4 pt-5">
@@ -87,7 +96,8 @@ export function HistoryList({
         <h1 className="text-2xl font-bold leading-tight">History</h1>
         {first && last ? (
           <p className="text-sm text-text-dim">
-            {sessions.length} sessions · {shortDate(first.date)} – {shortDate(last.date)}
+            {sessions.length} sessions &middot; {shortDate(first.date)} &ndash;{" "}
+            {shortDate(last.date)}
           </p>
         ) : null}
       </header>
@@ -105,13 +115,17 @@ export function HistoryList({
         const monthHeaviest = maxOf(entries.map((s) => s.heaviestStoodKg));
         const monthAttempts = sum(entries.map((s) => s.snatchAttempts));
         const monthStood = sum(entries.map((s) => s.snatchStood));
-        const monthDays = laneDays.filter((d) => d.date.startsWith(key));
+
+        // Days that have not happened yet hold no record, but they are not
+        // unrecorded either, so the current month stops at today rather than
+        // trailing a fortnight of hatch.
+        const monthDays = laneDays.filter((d) => d.date.startsWith(key) && d.date <= today);
 
         // A lane of nothing is dropped only where its absence says nothing:
-        // a scale that went unreported, or exercises nobody left ungrouped.
-        // An empty region lane stays, because a month that never touched the
+        // a scale that went unreported, or exercises nobody gave a group. An
+        // empty region lane stays, because a month that never touched the
         // back is exactly what the stack is for.
-        const all = buildLanes(monthDays, regions, ceilings);
+        const all = buildLanes(monthDays, laned, ceilings);
         const lanes = all.filter(
           (lane) => !(lane.empty && (lane.unit === "/10" || lane.key === `region:${UNASSIGNED}`)),
         );
@@ -121,9 +135,15 @@ export function HistoryList({
         const floors = monthDays.filter(
           (d) => d.snatch.partial || Object.values(d.regions).some((r) => r.partial),
         ).length;
+        // Work that happened and is on no lane. Saying so is the price of
+        // leaving the region out.
+        const offLane = regions
+          .filter((region) => UNLANED_REGIONS.has(region.slug))
+          .filter((region) => monthDays.some((d) => (d.regions[region.slug]?.value ?? 0) > 0))
+          .map((region) => region.name.toLowerCase());
         // Months reconstructed from the earlier records carry no loads or
-        // attempt counts, so the lanes would be an empty frame. Those keep
-        // the strip, which says what it can: that a day was trained.
+        // attempt counts, so the lanes would be an empty frame. Those show
+        // the strip alone, which says what it can: that a day was trained.
         const countable = lanes.some((lane) => lane.unit === "kg" && !lane.empty);
 
         // Day -> intensity step, from the heaviest load touched that day.
@@ -134,32 +154,19 @@ export function HistoryList({
           byDay.set(day, Math.max(byDay.get(day) ?? 0, load));
         }
 
-        return (
-          <Card key={key} className="!p-3">
-            <div className="mb-2 flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-bold">{label}</h2>
-              <div className="tnum text-[11px] text-text-faint">
-                {entries.length} session{entries.length === 1 ? "" : "s"}
-                {monthRest > 0 ? ` · ${monthRest} rest` : ""}
-                {monthHeaviest !== null ? ` · best ${trim(monthHeaviest)} kg` : ""}
-                {monthAttempts > 0 ? ` · ${monthStood}/${monthAttempts} stood` : ""}
-              </div>
-            </div>
+        const stats =
+          `${entries.length} session${entries.length === 1 ? "" : "s"}` +
+          (monthRest > 0 ? ` \u00b7 ${monthRest} rest` : "") +
+          (monthHeaviest !== null ? ` \u00b7 best ${trim(monthHeaviest)} kg` : "") +
+          (monthAttempts > 0 ? ` \u00b7 ${monthStood}/${monthAttempts} stood` : "");
 
-            {countable ? (
-              <>
-                <MonthLanes lanes={lanes} days={monthDays} label={label} regions={regions} />
-                <p className="mt-1 text-[10px] leading-snug text-text-faint">
-                  Each lane keeps its own scale, shared across every month. A line stops where
-                  the day holds no record; a day on the baseline moved nothing, which is not the
-                  same thing.
-                  {floors > 0
-                    ? ` A hollow point is a floor rather than a total: ${floors} day${floors === 1 ? "" : "s"} carried rows with no load or count.`
-                    : ""}
-                  {unreported.length > 0 ? ` Not reported this month: ${unreported.join(", ")}.` : ""}
-                </p>
-              </>
-            ) : (
+        return (
+          <MonthCard
+            key={key}
+            label={label}
+            stats={stats}
+            defaultOpen={monthIndex === 0}
+            strip={
               <>
                 {/* One cell per calendar day: where the training actually fell. */}
                 <div className="flex gap-[2px]" role="img" aria-label={`Training days in ${label}`}>
@@ -172,12 +179,12 @@ export function HistoryList({
                       <Link
                         key={day}
                         href={`/day/${key}-${pad(day)}`}
-                        title={`${day} ${label} — ${isRest ? "rest day (recorded)" : describeDay(load)}`}
+                        title={`${day} ${label} \u2014 ${isRest ? "rest day (recorded)" : describeDay(load)}`}
                         className="flex h-5 flex-1 items-center justify-center rounded-[2px]"
                         style={{ background: stepFor(load) }}
                       >
-                        {/* A recorded rest day is marked, not coloured: an unlogged
-                            day and a rest day must not look like the same thing. */}
+                        {/* A recorded rest day is marked, not coloured: an
+                            unlogged day and a rest day must not look alike. */}
                         {isRest ? (
                           <span
                             aria-hidden
@@ -204,80 +211,34 @@ export function HistoryList({
                     </span>
                     rest
                   </span>
-                  <span>No loads or counts recorded this month, so the lanes are not drawn.</span>
                 </div>
               </>
+            }
+          >
+            {countable ? (
+              <>
+                <MonthLanes lanes={lanes} days={monthDays} label={label} regions={laned} />
+                <p className="mt-1 text-[10px] leading-snug text-text-faint">
+                  Each lane keeps its own scale, shared across every month. A line stops where
+                  the day holds no record; a day on the baseline moved nothing, which is not the
+                  same thing.
+                  {floors > 0
+                    ? ` A hollow point is a floor rather than a total: ${floors} day${floors === 1 ? "" : "s"} carried rows with no load or count.`
+                    : ""}
+                  {offLane.length > 0 ? ` Not plotted: ${offLane.join(", ")}.` : ""}
+                  {unreported.length > 0 ? ` Not reported this month: ${unreported.join(", ")}.` : ""}
+                </p>
+              </>
+            ) : (
+              <p className="text-[10px] leading-snug text-text-faint">
+                No loads or counts were recorded this month, so there is nothing to plot. The
+                strip above still says which days were trained.
+              </p>
             )}
-
-            {/* The list folds away: the lanes above are what a year is read
-                by, and twenty rows between one month and the next is what
-                made that impossible. */}
-            <details open={monthIndex === 0} className="mt-2 border-t border-border pt-1">
-              <summary className="cursor-pointer py-1.5 text-[11px] font-semibold text-text-dim">
-                {entries.length} session{entries.length === 1 ? "" : "s"}
-              </summary>
-              <ul className="divide-y divide-border">
-                {entries.map((session) => (
-                  <SessionRow key={session.id} session={session} />
-                ))}
-              </ul>
-            </details>
-          </Card>
+          </MonthCard>
         );
       })}
     </div>
-  );
-}
-
-function SessionRow({ session }: { session: SessionDigest }) {
-  const headline = headlineFor(session);
-  const detail = detailFor(session);
-  return (
-    <li className="py-2.5">
-      <Link href={`/day/${session.date}`} className="flex items-center gap-3">
-      <div className="w-9 shrink-0 text-center">
-        <div className="text-[10px] uppercase tracking-wide text-text-faint">
-          {weekdayName(session.date).slice(0, 3)}
-        </div>
-        <div className="tnum text-lg font-semibold leading-none">{session.date.slice(8, 10)}</div>
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1">
-          {session.workstreams.length ? (
-            session.workstreams.map((w) => <Chip key={w} label={WORKSTREAM_LABELS[w]} />)
-          ) : (
-            // Dates recovered from a readiness or context note, with no
-            // training attached. Kept, because a rest day is data too.
-            <span className="text-[11px] text-text-faint">Note only — no training logged</span>
-          )}
-          {session.gym ? <Chip label={session.gym} muted /> : null}
-        </div>
-        {detail ? (
-          <div className="tnum mt-0.5 truncate text-[11px] text-text-dim">{detail}</div>
-        ) : null}
-      </div>
-
-      <div className="shrink-0 text-right">
-        <div className="tnum text-base font-semibold leading-none">{headline.value}</div>
-        <div className="text-[10px] text-text-faint">{headline.label}</div>
-      </div>
-      </Link>
-    </li>
-  );
-}
-
-function Chip({ label, muted = false }: { label: string; muted?: boolean }) {
-  return (
-    <span
-      className="rounded px-1.5 py-[1px] text-[10px] font-semibold"
-      style={{
-        background: "var(--surface-2)",
-        color: muted ? "var(--text-faint)" : "var(--text-dim)",
-      }}
-    >
-      {label}
-    </span>
   );
 }
 
@@ -302,49 +263,6 @@ function describeDay(load: number | undefined): string {
   if (load === undefined) return "rest";
   if (load === 0) return "trained, no snatch load recorded";
   return `heaviest ${trim(load)} kg`;
-}
-
-/** The one figure the session is judged on, by whichever discipline dominated. */
-function headlineFor(session: SessionDigest): { value: string; label: string } {
-  if (session.heaviestStoodKg !== null) {
-    return { value: `${trim(session.heaviestStoodKg)} kg`, label: "stood" };
-  }
-  if (session.heaviestAttemptedKg !== null) {
-    return { value: `${trim(session.heaviestAttemptedKg)} kg`, label: "attempted" };
-  }
-  if (session.volumeLoadKg > 0) {
-    return { value: `${Math.round(session.volumeLoadKg).toLocaleString("en-GB")}`, label: "kg volume" };
-  }
-  if (session.bestHoldSeconds !== null) {
-    return { value: `${trim(session.bestHoldSeconds)}s`, label: "best hold" };
-  }
-  return { value: "—", label: "" };
-}
-
-function detailFor(session: SessionDigest): string {
-  const parts: string[] = [];
-  if (session.snatchAttempts > 0) {
-    const caught = session.snatchReceivedNotStood;
-    parts.push(
-      `${session.snatchStood}/${session.snatchAttempts} stood` +
-        (caught > 0 ? `, ${caught} caught` : ""),
-    );
-  }
-  if (session.hypertrophySets > 0) {
-    parts.push(`${session.hypertrophySets} set${session.hypertrophySets === 1 ? "" : "s"}`);
-  }
-  if (session.calisthenicsEntries > 0) {
-    parts.push(
-      `${session.calisthenicsEntries} skill ${session.calisthenicsEntries === 1 ? "entry" : "entries"}`,
-    );
-  }
-  // The promotion note is identical on every imported session; the banner says
-  // it once. Anything else is a real note and worth showing.
-  const note = session.notes?.startsWith("Created by backfill promotion") ? null : session.notes;
-  if (note) parts.push(note);
-  // Empty is better than "no counts recorded" on dozens of rows: the headline
-  // already says the load was attempted rather than stood.
-  return parts.join(" · ");
 }
 
 function groupByMonth(sessions: SessionDigest[]) {
