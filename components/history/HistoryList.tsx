@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { MonthCard } from "@/components/history/MonthCard";
-import { MonthLanes } from "@/components/history/MonthLanes";
+import { LANE_GUTTER, MonthLanes } from "@/components/history/MonthLanes";
 import { londonToday, longDate } from "@/lib/time";
 import type { Exercise, MuscleGroup, MuscleRegion } from "@/lib/types";
 import type { HistoryData, SessionDigest } from "@/lib/queries";
@@ -91,7 +91,9 @@ export function HistoryList({
   const laned = regions.filter((region) => !UNLANED_REGIONS.has(region.slug));
 
   return (
-    <div className="space-y-4 pt-5">
+    // The gutter the lane names sit in, and the strip of days is indented
+    // to. A phone cannot spare 102px of a month, so it gets less there.
+    <div className="space-y-4 pt-5 [--lane-gutter:68px] sm:[--lane-gutter:102px]">
       <header>
         <h1 className="text-2xl font-bold leading-tight">History</h1>
         {first && last ? (
@@ -167,7 +169,10 @@ export function HistoryList({
             stats={stats}
             defaultOpen={monthIndex === 0}
             strip={
-              <>
+              // Indented to where the lanes begin, so a day's cell stands over
+              // its own readings. The gutter is empty while the month is
+              // collapsed, which keeps every month's strip on one left edge.
+              <div style={{ marginLeft: LANE_GUTTER }}>
                 {/* One cell per calendar day: where the training actually fell. */}
                 <div className="flex gap-[2px]" role="img" aria-label={`Training days in ${label}`}>
                   {Array.from({ length: days }, (_, i) => i + 1).map((day) => {
@@ -212,7 +217,7 @@ export function HistoryList({
                     rest
                   </span>
                 </div>
-              </>
+              </div>
             }
           >
             {countable ? (

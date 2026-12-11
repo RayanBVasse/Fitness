@@ -32,6 +32,10 @@ import type { MuscleRegion } from "@/lib/types";
  * its name at every width, and the days stretch to fill what is left. Only
  * the point markers notice, going slightly oval on a narrow screen.
  *
+ * A day owns a band rather than a point on the edge, so its reading sits
+ * under its own cell in the strip above and under its own number on the axis
+ * below. Reading a column off the page only works if the column is straight.
+ *
  * Nothing here says a heavy day caused the fatigue beneath it. The alignment
  * puts them where they can be compared; the reading is the athlete's.
  */
@@ -39,7 +43,20 @@ import type { MuscleRegion } from "@/lib/types";
 const LANE_H = 40;
 const PLOT_H = 30;
 const VIEW_W = 520;
-const PAD = 8;
+
+/**
+ * Where the plot starts: the names column plus its gap.
+ *
+ * The strip of days is rendered outside this component but has to begin at
+ * the same place, or the two say different things about the same day. It is
+ * a custom property rather than a number because a phone cannot spare 102px
+ * of a 31-day month -- HistoryList sets it narrower there -- and because one
+ * declaration beats two that happen to agree today.
+ */
+export const LANE_GUTTER = "var(--lane-gutter, 102px)";
+
+/** The names column itself, inside that gutter, less the 8px gap. */
+const LANE_NAMES = `calc(${LANE_GUTTER} - 8px)`;
 
 /** Each lane in its own hue, as the rest of the app colours the same things. */
 function hueFor(key: string, regions: MuscleRegion[]): string {
@@ -80,9 +97,10 @@ export function MonthLanes({
 }) {
   if (days.length === 0 || lanes.length === 0) return null;
 
-  const span = VIEW_W - PAD * 2;
-  const step = days.length > 1 ? span / (days.length - 1) : 0;
-  const x = (index: number) => PAD + index * step;
+  // One band per day, the reading at its centre -- the same geometry the
+  // strip of day cells above uses, so the two line up column for column.
+  const band = VIEW_W / days.length;
+  const x = (index: number) => (index + 0.5) * band;
   /** The same position as a fraction, for the HTML day axis beneath. */
   const atPercent = (index: number) => `${(x(index) / VIEW_W) * 100}%`;
   const height = lanes.length * LANE_H;
@@ -108,7 +126,7 @@ export function MonthLanes({
   return (
     <div>
       <div className="flex items-stretch gap-2">
-        <div className="w-[94px] shrink-0">
+        <div className="shrink-0" style={{ width: LANE_NAMES }}>
           {lanes.map((lane) => (
             <div key={lane.key} className="flex h-10 flex-col justify-center">
               <span className="text-[11px] font-semibold leading-tight">{lane.label}</span>
@@ -142,9 +160,9 @@ export function MonthLanes({
           {gaps.map(({ from, to }) => (
             <rect
               key={from}
-              x={x(from) - step / 2}
+              x={from * band}
               y={0}
-              width={(to - from + 1) * step}
+              width={(to - from + 1) * band}
               height={height}
               fill="url(#lane-gap)"
             >
@@ -227,7 +245,7 @@ export function MonthLanes({
       </div>
 
       {/* The day axis, in HTML for the same reason the names are. */}
-      <div className="relative ml-[102px] h-3">
+      <div className="relative h-3" style={{ marginLeft: LANE_GUTTER }}>
         {ticks.map(({ day, index, n }) => (
           <span
             key={day.date}
